@@ -1,0 +1,30 @@
+workflows:
+  atomize-android-apk:
+    name: Atomize Android APK
+    max_build_duration: 30
+    instance_type: linux_x2
+    environment:
+      node: 22.14.0
+      java: 21
+      vars:
+        CAPACITOR_ANDROID_PATH: android
+    scripts:
+      - name: Install dependencies
+        script: |
+          npm ci
+      - name: Build web bundle
+        script: |
+          npm run build
+      - name: Sync Capacitor Android project
+        script: |
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+      - name: Build Android APK
+        script: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+    artifacts:
+      - android/app/build/outputs/**/*.apk

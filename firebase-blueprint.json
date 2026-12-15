@@ -1,0 +1,235 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private learner profile containing account identity and display details.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "createdAt", "updatedAt"]
+    },
+    "Course": {
+      "title": "Course",
+      "description": "A processed course stored in the user library with chapter outline and readiness state.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "subtitle": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "sourceType": {
+          "type": "string",
+          "enum": ["openstax", "pdf", "docx", "md", "txt"],
+          "maxLength": 20
+        },
+        "sourceUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "coverImage": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "status": {
+          "type": "string",
+          "enum": ["processing", "ready", "error"],
+          "maxLength": 20
+        },
+        "totalPages": {
+          "type": "integer"
+        },
+        "processedPages": {
+          "type": "integer"
+        },
+        "chapters": {
+          "type": "array",
+          "description": "Ordered chapter outlines containing lesson IDs."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "title",
+        "subtitle",
+        "sourceType",
+        "coverImage",
+        "status",
+        "totalPages",
+        "processedPages",
+        "chapters",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Lesson": {
+      "title": "Lesson",
+      "description": "A single TOC-ordered lesson containing raw extracted text, full page capture, bite-sized chunks, and quiz pool.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "courseId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "order": {
+          "type": "integer"
+        },
+        "chapterTitle": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "sourceUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "fullPageImageUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "rawText": {
+          "type": "string",
+          "maxLength": 25000
+        },
+        "estimatedMinutes": {
+          "type": "integer"
+        },
+        "learningObjectives": {
+          "type": "array"
+        },
+        "chunks": {
+          "type": "array"
+        },
+        "quizPool": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "courseId",
+        "ownerId",
+        "order",
+        "chapterTitle",
+        "title",
+        "rawText",
+        "estimatedMinutes",
+        "learningObjectives",
+        "chunks",
+        "quizPool",
+        "createdAt"
+      ]
+    },
+    "CourseProgress": {
+      "title": "CourseProgress",
+      "description": "Tracks completed lesson IDs, quiz grades, and current topic for a learner on a course.",
+      "type": "object",
+      "properties": {
+        "courseId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "completedLessonIds": {
+          "type": "array"
+        },
+        "quizResults": {
+          "type": "object"
+        },
+        "currentLessonId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["courseId", "ownerId", "completedLessonIds", "quizResults", "currentLessonId", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile documents keyed by Firebase Auth UID."
+    },
+    "/users/{userId}/progress/{courseId}": {
+      "schema": { "$ref": "#/entities/CourseProgress" },
+      "description": "Learner topic completion and quiz result records per course."
+    },
+    "/courses/{courseId}": {
+      "schema": { "$ref": "#/entities/Course" },
+      "description": "Processed courses owned by individual learners."
+    },
+    "/courses/{courseId}/lessons/{lessonId}": {
+      "schema": { "$ref": "#/entities/Lesson" },
+      "description": "Ordered bite-sized lessons belonging to a course."
+    }
+  }
+}

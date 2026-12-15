@@ -1,0 +1,332 @@
+import {
+  ArrowRight,
+  Award,
+  CheckCircle2,
+  RotateCcw,
+  X,
+  XCircle,
+} from 'lucide-react';
+import { useEffect, useState } from 'react';
+import type { ActiveQuizQuestion, LessonData, QuizQuestion } from '../types/course';
+import {
+  formatQuizResultRecord,
+  gradeQuizAttempt,
+  QUIZ_PASS_THRESHOLD,
+  shuffleQuizForAttempt,
+} from '../utils/studyLogic';
+
+interface TopicQuizModalProps {
+  lesson: LessonData;
+  hasNextLesson: boolean;
+  onPassAndContinue: (result: ReturnType<typeof formatQuizResultRecord>, moveNext: boolean) => void;
+  onClose: () => void;
+}
+
+export function TopicQuizModal({
+  lesson,
+  hasNextLesson,
+  onPassAndContinue,
+  onClose,
+}: TopicQuizModalProps) {
+  const [questions, setQuestions] = useState<ActiveQuizQuestion[]>([]);
+  const [loadingQuiz, setLoadingQuiz] = useState(true);
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [selectedAnswers, setSelectedAnswers] = useState<Record<number, number>>({});
+  const [isFinished, setIsFinished] = useState(false);
+
+  async function initializeAttempt() {
+    setLoadingQuiz(true);
+    setCurrentIndex(0);
+    setSelectedAnswers({});
+    setIsFinished(false);
+
+    try {
+      const res = await fetch('/api/quiz/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          lessonTitle: lesson.title,
+          rawText: lesson.rawText,
+          fallbackPool: lesson.quizPool,
+        }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { questions?: QuizQuestion[] };
+        if (data.questions && data.questions.length > 0) {
+          setQuestions(shuffleQuizForAttempt(data.questions, 5));
+          setLoadingQuiz(false);
+          return;
+        }
+      }
+    } catch {
+      // fall back cleanly to lesson.quizPool
+    }
+    setQuestions(shuffleQuizForAttempt(lesson.quizPool, 5));
+    setLoadingQuiz(false);
+  }
+
+  useEffect(() => {
+    void initializeAttempt();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lesson.id]);
+
+  const currentQuestion = questions[currentIndex];
+  const currentSelected = selectedAnswers[currentIndex];
+  const hasAnsweredCurrent = currentSelected !== undefined;
+
+  const selectedArray = questions.map((_, idx) => selectedAnswers[idx] ?? -1);
+  const gradeReport = isFinished
+    ? gradeQuizAttempt(questions, selectedArray, QUIZ_PASS_THRESHOLD)
+    : null;
+
+  function handleSelectOption(optIndex: number) {
+    if (hasAnsweredCurrent || isFinished) return;
+    setSelectedAnswers((prev) => ({ ...prev, [currentIndex]: optIndex }));
+  }
+
+  function handleNextOrGrade() {
+    if (currentIndex + 1 < questions.length) {
+      setCurrentIndex((i) => i + 1);
+    } else {
+      setIsFinished(true);
+      const finalArray = questions.map((_, idx) => selectedAnswers[idx] ?? -1);
+      const report = gradeQuizAttempt(questions, finalArray, QUIZ_PASS_THRESHOLD);
+      if (report.passed) {
+        onPassAndContinue(formatQuizResultRecord(report, new Date().toISOString()), false);
+      }
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-[#182230]/55 flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="quiz-dialog-title"
+    >
+      <div className="bg-white border border-[#182230]/15 rounded-3xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6 md:p-8 space-y-6">
+        <div className="flex items-start justify-between gap-4">
+          <div className="space-y-1">
+            <p className="text-xs font-medium text-[#1D4ED8]">Topic Mastery Check</p>
+            <h2 id="quiz-dialog-title" className="text-xl font-bold text-[#182230]">
+              {lesson.title}
+            </h2>
+          </div>
+          <button
+            type="button"
+            aria-label="Close quiz"
+            onClick={onClose}
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-[#182230]/65 hover:bg-[#182230]/5 cursor-pointer"
+          >
+            <X className="w-5 h-5" aria-hidden="true" />
+          </button>
+        </div>
+
+        {loadingQuiz ? (
+          <div className="space-y-4 py-4" aria-busy="true" aria-label="Preparing randomized questions">
+            <div className="h-4 w-32 rounded bg-[#182230]/10 skeleton-pulse" />
+            <div className="h-6 w-11/12 rounded bg-[#182230]/12 skeleton-pulse" />
+            <div className="space-y-2.5 pt-2">
+              {[0, 1, 2, 3].map((k) => (
+                <div key={k} className="h-12 w-full rounded-xl bg-[#182230]/6 skeleton-pulse" />
+              ))}
+            </div>
+          </div>
+        ) : isFinished && gradeReport ? (
+          <div className="space-y-6">
+            <div className="p-6 rounded-2xl bg-[#F7F8FA] border border-[#182230]/10 space-y-3">
+              <div className="flex items-center gap-2.5">
+                {gradeReport.passed ? (
+                  <Award className="w-6 h-6 text-[#1D4ED8]" aria-hidden="true" />
+                ) : (
+                  <XCircle className="w-6 h-6 text-[#182230]" aria-hidden="true" />
+                )}
+                <h3 className="text-xl font-bold text-[#182230]">
+                  {gradeReport.passed ? 'Passed · Topic Completed' : 'Not Passed Yet'}
+                </h3>
+              </div>
+
+              <div className="flex items-baseline gap-4 font-mono tabular-nums">
+                <span className="text-3xl font-bold text-[#1D4ED8]">
+                  {gradeReport.percentage}%
+                </span>
+                <span className="text-sm text-[#182230]/75">
+                  {gradeReport.score} of {gradeReport.total} correct ({QUIZ_PASS_THRESHOLD}% required)
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <h4 className="text-xs font-semibold text-[#182230]/65">Question Breakdown</h4>
+              {questions.map((q, idx) => {
+                const res = gradeReport.resultsByQuestion[idx];
+                return (
+                  <div
+                    key={q.id}
+                    className="p-4 rounded-xl border border-[#182230]/10 bg-white space-y-1"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <p className="text-sm font-medium text-[#182230]">
+                        {idx + 1}. {q.question}
+                      </p>
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold shrink-0 text-[#182230]">
+                        {res.isCorrect ? (
+                          <>
+                            <CheckCircle2 className="w-4 h-4 text-[#1D4ED8]" aria-hidden="true" />
+                            <span className="text-[#1D4ED8]">Correct</span>
+                          </>
+                        ) : (
+                          <>
+                            <XCircle className="w-4 h-4 text-[#182230]/70" aria-hidden="true" />
+                            <span>Incorrect</span>
+                          </>
+                        )}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#182230]/70">
+                      Answer: {q.options[q.correctIndex]}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => void initializeAttempt()}
+                className="min-h-[44px] px-4 py-2.5 bg-[#182230]/6 text-[#182230] text-sm font-semibold rounded-xl hover:bg-[#182230]/12 transition-colors inline-flex items-center gap-2 cursor-pointer"
+              >
+                <RotateCcw className="w-4 h-4" aria-hidden="true" />
+                <span>Try New Randomized Set</span>
+              </button>
+
+              {gradeReport.passed && hasNextLesson ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onPassAndContinue(
+                      formatQuizResultRecord(gradeReport, new Date().toISOString()),
+                      true
+                    )
+                  }
+                  className="min-h-[44px] px-5 py-2.5 bg-[#1D4ED8] text-white text-sm font-semibold rounded-xl hover:bg-[#1D4ED8]/90 transition-colors inline-flex items-center gap-2 cursor-pointer"
+                >
+                  <span>Close Topic & Next Lesson</span>
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="min-h-[44px] px-5 py-2.5 bg-[#1D4ED8] text-white text-sm font-semibold rounded-xl hover:bg-[#1D4ED8]/90 transition-colors cursor-pointer"
+                >
+                  {gradeReport.passed ? 'Finish Topic' : 'Back to Lesson'}
+                </button>
+              )}
+            </div>
+          </div>
+        ) : currentQuestion ? (
+          <div className="space-y-6">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs text-[#182230]/65 font-mono tabular-nums">
+                <span>
+                  Question {currentIndex + 1} of {questions.length}
+                </span>
+                <span>Select one answer</span>
+              </div>
+              <div className="w-full h-1.5 bg-[#182230]/10 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-[#1D4ED8] transition-all duration-200"
+                  style={{ width: `${((currentIndex + 1) / questions.length) * 100}%` }}
+                />
+              </div>
+            </div>
+
+            <h3 className="text-lg font-semibold text-[#182230] leading-snug">
+              {currentQuestion.question}
+            </h3>
+
+            <div className="space-y-2.5">
+              {currentQuestion.options.map((opt, idx) => {
+                const isSelected = currentSelected === idx;
+                const isRightOption = idx === currentQuestion.correctIndex;
+
+                let btnStyle =
+                  'bg-[#F7F8FA] border-[#182230]/12 text-[#182230] hover:border-[#1D4ED8]';
+                if (hasAnsweredCurrent) {
+                  if (isRightOption) {
+                    btnStyle = 'bg-[#1D4ED8]/10 border-[#1D4ED8] text-[#182230]';
+                  } else if (isSelected) {
+                    btnStyle = 'bg-[#182230]/8 border-[#182230]/45 text-[#182230]';
+                  } else {
+                    btnStyle = 'bg-[#F7F8FA] border-[#182230]/8 text-[#182230]/55';
+                  }
+                }
+
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    disabled={hasAnsweredCurrent}
+                    onClick={() => handleSelectOption(idx)}
+                    className={`w-full text-left px-4 py-3.5 min-h-[48px] border rounded-xl text-sm font-medium transition-colors flex items-center justify-between gap-3 cursor-pointer disabled:cursor-default ${btnStyle}`}
+                  >
+                    <span className="flex items-center gap-3">
+                      <span className="font-mono text-xs text-[#182230]/60 shrink-0">
+                        {String.fromCharCode(65 + idx)}.
+                      </span>
+                      <span>{opt}</span>
+                    </span>
+
+                    {hasAnsweredCurrent && isRightOption && (
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#1D4ED8] shrink-0">
+                        <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                        <span>Correct</span>
+                      </span>
+                    )}
+                    {hasAnsweredCurrent && isSelected && !isRightOption && (
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#182230] shrink-0">
+                        <XCircle className="w-4 h-4" aria-hidden="true" />
+                        <span>Incorrect</span>
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {hasAnsweredCurrent && (
+              <div className="p-4 rounded-xl bg-[#F7F8FA] border border-[#182230]/12 space-y-1.5">
+                <p className="text-xs font-semibold text-[#1D4ED8]">
+                  {currentSelected === currentQuestion.correctIndex
+                    ? 'Correct — Explanation'
+                    : `Correct Answer: ${currentQuestion.options[currentQuestion.correctIndex]}`}
+                </p>
+                <p className="text-sm text-[#182230]/85 leading-relaxed">
+                  {currentQuestion.explanation}
+                </p>
+              </div>
+            )}
+
+            <div className="flex justify-end pt-2">
+              <button
+                type="button"
+                disabled={!hasAnsweredCurrent}
+                onClick={handleNextOrGrade}
+                className="min-h-[48px] px-6 py-3 bg-[#1D4ED8] text-white text-sm font-semibold rounded-xl hover:bg-[#1D4ED8]/90 disabled:bg-[#182230]/15 disabled:text-[#182230]/40 transition-colors inline-flex items-center gap-2 cursor-pointer"
+              >
+                <span>
+                  {currentIndex + 1 < questions.length
+                    ? 'Next Question'
+                    : 'View Final Grade'}
+                </span>
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}

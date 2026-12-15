@@ -1,0 +1,6 @@
+{
+  "name": "Atomize",
+  "description": "AI-assisted bite-sized study studio that turns textbooks and course documents into clear lessons with captured figures, formulas, and mastery quizzes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

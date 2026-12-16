@@ -5,9 +5,10 @@
 
 import { Capacitor, SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { BookOpen, LogIn, LogOut, PlusSquare, User as UserIcon } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { BarChart3, BookOpen, LogIn, LogOut, PlusSquare, User as UserIcon, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import defaultCourseRaw from './data/chemistry2e.json';
+import { AnalyticsView } from './components/AnalyticsView';
 import { AuthModal } from './components/AuthModal';
 import { CourseLibrary } from './components/CourseLibrary';
 import { CoursePortal } from './components/CoursePortal';
@@ -24,7 +25,19 @@ import {
   saveUserProgressToFirestore,
   syncUserProfile,
 } from './lib/courseStore';
-import { auth, signOutAccount } from './lib/firebase';
+import {
+  auth,
+  clearUserActivity,
+  readUserLastActive,
+  recordUserActivity,
+  signOutAccount,
+} from './lib/firebase';
+import {
+  computeLearningMetrics,
+  INACTIVITY_TIMEOUT_DAYS,
+  isSessionExpired,
+  type StudyAttemptEvent,
+} from './utils/studyLogic';
 import type {
   CourseProgress,
   CourseRecord,
@@ -36,8 +49,31 @@ import type {
 const DEFAULT_BUNDLE = defaultCourseRaw as FullCourseBundle;
 const GUEST_STORAGE_KEY = 'atomize_guest_state_v1';
 const SAMPLE_DISMISSED_KEY = 'atomize_sample_dismissed_v1';
+const ATTEMPT_HISTORY_KEY_PREFIX = 'atomize_study_events_v1_';
 
-type ActiveView = 'library' | 'portal' | 'reader';
+type ActiveView = 'library' | 'portal' | 'reader' | 'analytics';
+
+function loadAttemptHistory(scopeId: string): StudyAttemptEvent[] {
+  try {
+    const raw = localStorage.getItem(`${ATTEMPT_HISTORY_KEY_PREFIX}${scopeId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as StudyAttemptEvent[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveAttemptHistory(scopeId: string, events: StudyAttemptEvent[]) {
+  try {
+    localStorage.setItem(
+      `${ATTEMPT_HISTORY_KEY_PREFIX}${scopeId}`,
+      JSON.stringify(events.slice(0, 200))
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function loadGuestState(): {
   extraCourses: FullCourseBundle[];
@@ -80,12 +116,16 @@ function StudyApp() {
   });
   const [progressMap, setProgressMap] = useState<Record<string, CourseProgress>>({});
   const [extraGuestCourses, setExtraGuestCourses] = useState<FullCourseBundle[]>([]);
+  const [attemptHistory, setAttemptHistory] = useState<StudyAttemptEvent[]>(() =>
+    loadAttemptHistory('guest')
+  );
 
   const [activeCourseId, setActiveCourseId] = useState<string>(DEFAULT_BUNDLE.course.id);
   const [loadingActiveLessons, setLoadingActiveLessons] = useState(false);
   const [activeLessonIndex, setActiveLessonIndex] = useState(0);
   const [quizLesson, setQuizLesson] = useState<LessonData | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const lastActivityWriteRef = useRef<number>(0);
 
   useEffect(() => {
     if (Capacitor.isNativePlatform()) {
@@ -93,11 +133,31 @@ function StudyApp() {
     }
   }, []);
 
-  // Auth readiness gate & Firestore hydration
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [view]);
+
+  // Auth readiness gate, remember-me inactivity enforcement & Firestore hydration
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
+      if (nextUser) {
+        const lastActiveMs = readUserLastActive(nextUser.uid);
+        if (isSessionExpired(lastActiveMs, Date.now())) {
+          clearUserActivity(nextUser.uid);
+          setAuthError(
+            `You were signed out after ${INACTIVITY_TIMEOUT_DAYS} days of inactivity. Sign in again to sync your progress.`
+          );
+          await signOutAccount(nextUser.uid);
+          return;
+        }
+        recordUserActivity(nextUser.uid);
+        lastActivityWriteRef.current = Date.now();
+        setAuthError(null);
+      }
+
       setUser(nextUser);
       setAuthReady(true);
+      setAttemptHistory(loadAttemptHistory(nextUser?.uid || 'guest'));
 
       if (nextUser) {
         setLoadingCourses(true);
@@ -150,6 +210,48 @@ function StudyApp() {
     return unsubscribe;
   }, []);
 
+  // Track ongoing activity and auto-expire if the app returns after >= 7 days idle
+  useEffect(() => {
+    if (!user) return;
+    const uid = user.uid;
+
+    const handleHeartbeat = () => {
+      const now = Date.now();
+      if (now - lastActivityWriteRef.current >= 60_000) {
+        lastActivityWriteRef.current = now;
+        recordUserActivity(uid, now);
+      }
+    };
+
+    const handleResumeCheck = () => {
+      if (document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      const lastActiveMs = readUserLastActive(uid);
+      if (isSessionExpired(lastActiveMs, now)) {
+        clearUserActivity(uid);
+        setAuthError(
+          `You were signed out after ${INACTIVITY_TIMEOUT_DAYS} days of inactivity. Sign in again to sync your progress.`
+        );
+        void signOutAccount(uid);
+      } else {
+        lastActivityWriteRef.current = now;
+        recordUserActivity(uid, now);
+      }
+    };
+
+    window.addEventListener('pointerdown', handleHeartbeat, { passive: true });
+    window.addEventListener('keydown', handleHeartbeat);
+    window.addEventListener('focus', handleResumeCheck);
+    document.addEventListener('visibilitychange', handleResumeCheck);
+
+    return () => {
+      window.removeEventListener('pointerdown', handleHeartbeat);
+      window.removeEventListener('keydown', handleHeartbeat);
+      window.removeEventListener('focus', handleResumeCheck);
+      document.removeEventListener('visibilitychange', handleResumeCheck);
+    };
+  }, [user]);
+
   // Support ?autostart=1 to open the first lesson directly
   useEffect(() => {
     if (!authReady || loadingCourses) return;
@@ -160,6 +262,17 @@ function StudyApp() {
       setView('reader');
     }
   }, [authReady, loadingCourses, courses]);
+
+  const metrics = useMemo(
+    () =>
+      computeLearningMetrics({
+        courses,
+        lessonsByCourse,
+        progressMap,
+        attemptHistory,
+      }),
+    [courses, lessonsByCourse, progressMap, attemptHistory]
+  );
 
   const activeCourse = useMemo(
     () => courses.find((c) => c.id === activeCourseId) || courses[0],
@@ -287,6 +400,36 @@ function StudyApp() {
     }
   }
 
+  function handleRecordQuizAttempt(attempt: {
+    lesson: LessonData;
+    score: number;
+    total: number;
+    percentage: number;
+    passed: boolean;
+    completedAt: string;
+  }) {
+    if (!activeCourse) return;
+    const scopeId = user?.uid || 'guest';
+    const nextEvent: StudyAttemptEvent = {
+      id: `${activeCourse.id}-${attempt.lesson.id}-${Date.now().toString(36)}`,
+      courseId: activeCourse.id,
+      courseTitle: activeCourse.title,
+      lessonId: attempt.lesson.id,
+      lessonTitle: attempt.lesson.title,
+      score: attempt.score,
+      total: attempt.total,
+      percentage: attempt.percentage,
+      passed: attempt.passed,
+      estimatedMinutes: attempt.lesson.estimatedMinutes,
+      timestamp: attempt.completedAt,
+    };
+    setAttemptHistory((prev) => {
+      const next = [nextEvent, ...prev].slice(0, 200);
+      saveAttemptHistory(scopeId, next);
+      return next;
+    });
+  }
+
   async function handlePassQuiz(result: LessonQuizResult, moveNext: boolean) {
     if (!activeCourse || !quizLesson) return;
 
@@ -365,6 +508,15 @@ function StudyApp() {
             >
               Add Course
             </button>
+            <button
+              type="button"
+              onClick={() => setView('analytics')}
+              className={`py-1 hover:text-[#182230] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                view === 'analytics' ? 'text-[#182230] underline underline-offset-8 decoration-2 decoration-[#1D4ED8]' : ''
+              }`}
+            >
+              Analytics
+            </button>
             {activeCourse && (
               <button
                 type="button"
@@ -411,9 +563,17 @@ function StudyApp() {
         <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 pt-4">
           <div
             role="alert"
-            className="p-3.5 rounded-xl bg-white border border-[#182230]/15 text-xs text-[#182230]"
+            className="p-3.5 rounded-xl bg-white border border-[#182230]/15 text-xs text-[#182230] flex items-center justify-between gap-3"
           >
-            {authError}
+            <span>{authError}</span>
+            <button
+              type="button"
+              aria-label="Dismiss notice"
+              onClick={() => setAuthError(null)}
+              className="p-1 text-[#182230]/60 hover:text-[#182230] cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
           </div>
         </div>
       )}
@@ -441,6 +601,22 @@ function StudyApp() {
           />
         )}
 
+        {view === 'analytics' && (
+          <AnalyticsView
+            metrics={metrics}
+            hasAnyCourse={Boolean(activeCourse)}
+            onSelectCourse={(id) => void handleSelectCourse(id)}
+            onOpenLibrary={() => setView('library')}
+            onResumeStudying={() => {
+              if (activeCourse) {
+                void handleSelectCourse(activeCourse.id);
+              } else {
+                setView('library');
+              }
+            }}
+          />
+        )}
+
         {view === 'reader' && activeCourse && (
           <LessonReader
             course={activeCourse}
@@ -463,7 +639,7 @@ function StudyApp() {
         aria-label="Mobile navigation"
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#F7F8FA] border-t border-[#182230]/10 pb-[var(--safe-bottom)]"
       >
-        <div className="h-14 grid grid-cols-3 items-center">
+        <div className="h-14 grid grid-cols-4 items-center">
           <button
             type="button"
             onClick={() => setView('library')}
@@ -484,6 +660,17 @@ function StudyApp() {
           >
             <PlusSquare className="w-5 h-5" aria-hidden="true" />
             <span>Add Course</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setView('analytics')}
+            className={`h-full flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium cursor-pointer ${
+              view === 'analytics' ? 'text-[#1D4ED8]' : 'text-[#182230]/65'
+            }`}
+          >
+            <BarChart3 className="w-5 h-5" aria-hidden="true" />
+            <span>Metrics</span>
           </button>
 
           <button
@@ -510,6 +697,7 @@ function StudyApp() {
         <TopicQuizModal
           lesson={quizLesson}
           hasNextLesson={activeLessonIndex + 1 < activeLessons.length}
+          onRecordAttempt={handleRecordQuizAttempt}
           onPassAndContinue={(result, moveNext) => void handlePassQuiz(result, moveNext)}
           onClose={() => setQuizLesson(null)}
         />

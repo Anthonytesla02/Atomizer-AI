@@ -3,15 +3,18 @@ import assert from 'node:assert/strict';
 import {
   buildLocalTextCourseBundle,
   calculateCourseProgress,
+  computeLearningMetrics,
   formatBookSlugTitle,
   gradeQuizAttempt,
+  INACTIVITY_TIMEOUT_MS,
   isLessonUnlocked,
+  isSessionExpired,
   sanitizeDocId,
   shuffleQuizForAttempt,
   splitTextIntoTocSections,
   validateOpenStaxUrl,
 } from './studyLogic';
-import type { QuizQuestion } from '../types/course';
+import type { CourseRecord, QuizQuestion } from '../types/course';
 
 test('validateOpenStaxUrl allows any valid OpenStax book or section HTTPS URL and blocks SSRF/other hosts', () => {
   assert.equal(validateOpenStaxUrl('https://openstax.org/details/books/biology-2e').bookSlug, 'biology-2e');
@@ -111,6 +114,86 @@ test('buildLocalTextCourseBundle creates valid lessons and quizzes for any subje
   assert.equal(bundle.lessons.length, 2);
   assert.ok(bundle.lessons[0].chunks.length >= 1);
   assert.ok(bundle.lessons[0].quizPool.length >= 3);
+});
+
+test('isSessionExpired remembers recent sessions and expires after inactivity window', () => {
+  const now = 1_700_000_000_000;
+  assert.equal(isSessionExpired(null, now), false);
+  assert.equal(isSessionExpired(now - 2 * 24 * 60 * 60 * 1000, now), false);
+  assert.equal(isSessionExpired(now - INACTIVITY_TIMEOUT_MS - 1000, now), true);
+});
+
+test('computeLearningMetrics aggregates scores, pass rates, streaks, and course breakdowns', () => {
+  const now = new Date('2026-12-16T12:00:00Z');
+  const courses: CourseRecord[] = [
+    {
+      id: 'bio-1',
+      ownerId: 'u1',
+      title: 'Biology 2e',
+      subtitle: 'Cell biology',
+      sourceType: 'openstax',
+      coverImage: '/cover.jpg',
+      status: 'ready',
+      totalPages: 4,
+      processedPages: 4,
+      chapters: [],
+      createdAt: '2026-12-10T10:00:00Z',
+    },
+  ];
+  const metrics = computeLearningMetrics({
+    courses,
+    lessonsByCourse: {},
+    progressMap: {
+      'bio-1': {
+        courseId: 'bio-1',
+        completedLessonIds: ['l1', 'l2'],
+        quizResults: {
+          l1: { score: 4, total: 5, percentage: 80, passed: true, completedAt: '2026-12-15T14:00:00Z' },
+          l2: { score: 5, total: 5, percentage: 100, passed: true, completedAt: '2026-12-16T10:00:00Z' },
+        },
+        currentLessonId: 'l3',
+        updatedAt: '2026-12-16T10:00:00Z',
+      },
+    },
+    attemptHistory: [
+      {
+        id: 'a1',
+        courseId: 'bio-1',
+        courseTitle: 'Biology 2e',
+        lessonId: 'l2',
+        lessonTitle: 'Cell Membranes',
+        score: 2,
+        total: 5,
+        percentage: 40,
+        passed: false,
+        timestamp: '2026-12-16T09:00:00Z',
+      },
+      {
+        id: 'a2',
+        courseId: 'bio-1',
+        courseTitle: 'Biology 2e',
+        lessonId: 'l2',
+        lessonTitle: 'Cell Membranes',
+        score: 5,
+        total: 5,
+        percentage: 100,
+        passed: true,
+        timestamp: '2026-12-16T10:00:00Z',
+      },
+    ],
+    now,
+  });
+
+  assert.equal(metrics.totalCourses, 1);
+  assert.equal(metrics.lessonsPassed, 2);
+  assert.equal(metrics.totalLessons, 4);
+  assert.equal(metrics.overallCompletionPct, 50);
+  assert.equal(metrics.totalQuizAttempts, 3);
+  assert.equal(metrics.passedAttempts, 2);
+  assert.equal(metrics.passRatePct, 67);
+  assert.equal(metrics.bestScorePct, 100);
+  assert.equal(metrics.currentStreakDays, 2);
+  assert.equal(metrics.dailyActivity.length, 7);
 });
 
 test('sanitizeDocId generates safe Firestore identifiers', () => {

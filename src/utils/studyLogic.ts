@@ -1,6 +1,8 @@
 import type {
   ActiveQuizQuestion,
   ChapterOutline,
+  CourseProgress,
+  CourseRecord,
   FullCourseBundle,
   LessonChunk,
   LessonData,
@@ -10,6 +12,8 @@ import type {
 
 export const QUIZ_PASS_THRESHOLD = 70;
 export const DEFAULT_QUIZ_QUESTION_COUNT = 5;
+export const INACTIVITY_TIMEOUT_DAYS = 7;
+export const INACTIVITY_TIMEOUT_MS = INACTIVITY_TIMEOUT_DAYS * 24 * 60 * 60 * 1000;
 
 export function sanitizeDocId(raw: string, fallback = 'item'): string {
   const cleaned = raw
@@ -408,5 +412,273 @@ export function buildLocalTextCourseBundle(params: {
       createdAt: new Date().toISOString(),
     },
     lessons,
+  };
+}
+
+/**
+ * Checks whether a persisted user session has exceeded the allowed inactivity window.
+ */
+export function isSessionExpired(
+  lastActiveMs: number | null | undefined,
+  nowMs: number,
+  timeoutMs: number = INACTIVITY_TIMEOUT_MS
+): boolean {
+  if (lastActiveMs == null || !Number.isFinite(lastActiveMs) || lastActiveMs <= 0) {
+    return false;
+  }
+  return nowMs - lastActiveMs > timeoutMs;
+}
+
+export interface StudyAttemptEvent {
+  id: string;
+  courseId: string;
+  courseTitle: string;
+  lessonId: string;
+  lessonTitle: string;
+  score: number;
+  total: number;
+  percentage: number;
+  passed: boolean;
+  estimatedMinutes?: number;
+  timestamp: string;
+}
+
+export interface DailyActivityPoint {
+  dateKey: string;
+  label: string;
+  attempts: number;
+  passed: number;
+  avgScorePct: number;
+}
+
+export interface CourseMetricRow {
+  courseId: string;
+  title: string;
+  sourceType: CourseRecord['sourceType'];
+  lessonsPassed: number;
+  totalLessons: number;
+  completionPct: number;
+  avgQuizPct: number | null;
+  attemptsCount: number;
+  lastStudiedAt: string | null;
+}
+
+export interface LearningMetricsSummary {
+  totalCourses: number;
+  completedCourses: number;
+  totalLessons: number;
+  lessonsPassed: number;
+  overallCompletionPct: number;
+  totalQuizAttempts: number;
+  passedAttempts: number;
+  passRatePct: number;
+  averageScorePct: number;
+  bestScorePct: number;
+  estimatedStudyMinutes: number;
+  currentStreakDays: number;
+  dailyActivity: DailyActivityPoint[];
+  courseBreakdowns: CourseMetricRow[];
+  recentAttempts: StudyAttemptEvent[];
+}
+
+function toLocalDateKey(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function computeLearningMetrics(params: {
+  courses: CourseRecord[];
+  lessonsByCourse: Record<string, LessonData[]>;
+  progressMap: Record<string, CourseProgress>;
+  attemptHistory: StudyAttemptEvent[];
+  now?: Date;
+}): LearningMetricsSummary {
+  const now = params.now || new Date();
+  const courseMap = new Map(params.courses.map((c) => [c.id, c]));
+
+  let totalLessons = 0;
+  let lessonsPassed = 0;
+  let completedCourses = 0;
+  let estimatedStudyMinutes = 0;
+
+  // Merge recorded attempt history with any persisted passed quizResults from Firestore
+  const mergedAttempts: StudyAttemptEvent[] = [...params.attemptHistory];
+  const seenKeys = new Set(
+    mergedAttempts.map((a) => `${a.courseId}:${a.lessonId}:${a.timestamp}`)
+  );
+
+  for (const course of params.courses) {
+    const lessons = params.lessonsByCourse[course.id] || [];
+    const lessonMap = new Map(lessons.map((l) => [l.id, l]));
+    const courseTotal = lessons.length > 0 ? lessons.length : Math.max(0, course.totalPages || 0);
+    const prog = params.progressMap[course.id];
+    const completedSet = new Set(prog?.completedLessonIds || []);
+    const coursePassedCount =
+      lessons.length > 0
+        ? lessons.filter((l) => completedSet.has(l.id)).length
+        : Math.min(courseTotal, completedSet.size);
+
+    totalLessons += courseTotal;
+    lessonsPassed += coursePassedCount;
+    if (courseTotal > 0 && coursePassedCount >= courseTotal) {
+      completedCourses += 1;
+    }
+
+    for (const lid of completedSet) {
+      const lessonObj = lessonMap.get(lid);
+      estimatedStudyMinutes += lessonObj?.estimatedMinutes || 6;
+    }
+
+    if (prog?.quizResults) {
+      for (const [lessonId, res] of Object.entries(prog.quizResults)) {
+        const ts = res.completedAt || prog.updatedAt || now.toISOString();
+        const dedupeKey = `${course.id}:${lessonId}:${ts}`;
+        if (!seenKeys.has(dedupeKey)) {
+          const alreadyHasMatchingScore = mergedAttempts.some(
+            (a) =>
+              a.courseId === course.id &&
+              a.lessonId === lessonId &&
+              a.percentage === res.percentage &&
+              a.passed === res.passed
+          );
+          if (!alreadyHasMatchingScore) {
+            const lessonObj = lessonMap.get(lessonId);
+            mergedAttempts.push({
+              id: `synced-${course.id}-${lessonId}`,
+              courseId: course.id,
+              courseTitle: course.title,
+              lessonId,
+              lessonTitle: lessonObj?.title || lessonId,
+              score: res.score,
+              total: res.total,
+              percentage: res.percentage,
+              passed: res.passed,
+              timestamp: ts,
+            });
+            seenKeys.add(dedupeKey);
+          }
+        }
+      }
+    }
+  }
+
+  // Add modest active quiz time for logged attempts not already accounted for
+  const extraAttempts = Math.max(0, mergedAttempts.length - lessonsPassed);
+  estimatedStudyMinutes += extraAttempts * 2;
+
+  const sortedAttempts = mergedAttempts
+    .filter((a) => courseMap.has(a.courseId) || a.courseTitle)
+    .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+
+  const totalQuizAttempts = sortedAttempts.length;
+  const passedAttempts = sortedAttempts.filter((a) => a.passed).length;
+  const passRatePct =
+    totalQuizAttempts > 0 ? Math.round((passedAttempts / totalQuizAttempts) * 100) : 0;
+  const averageScorePct =
+    totalQuizAttempts > 0
+      ? Math.round(
+          sortedAttempts.reduce((sum, a) => sum + (Number(a.percentage) || 0), 0) /
+            totalQuizAttempts
+        )
+      : 0;
+  const bestScorePct =
+    totalQuizAttempts > 0
+      ? Math.max(...sortedAttempts.map((a) => Number(a.percentage) || 0))
+      : 0;
+
+  // 7-day rolling daily activity
+  const dailyBuckets = new Map<string, StudyAttemptEvent[]>();
+  for (const a of sortedAttempts) {
+    const dt = new Date(a.timestamp);
+    if (Number.isNaN(dt.getTime())) continue;
+    const key = toLocalDateKey(dt);
+    const list = dailyBuckets.get(key) || [];
+    list.push(a);
+    dailyBuckets.set(key, list);
+  }
+
+  const weekdayFmt = new Intl.DateTimeFormat('en-US', { weekday: 'short' });
+  const dailyActivity: DailyActivityPoint[] = [];
+  for (let offset = 6; offset >= 0; offset--) {
+    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset);
+    const key = toLocalDateKey(day);
+    const items = dailyBuckets.get(key) || [];
+    const avg =
+      items.length > 0
+        ? Math.round(items.reduce((s, x) => s + x.percentage, 0) / items.length)
+        : 0;
+    dailyActivity.push({
+      dateKey: key,
+      label: offset === 0 ? 'Today' : weekdayFmt.format(day),
+      attempts: items.length,
+      passed: items.filter((x) => x.passed).length,
+      avgScorePct: avg,
+    });
+  }
+
+  // Consecutive study streak (allowing today or yesterday to start the streak)
+  let currentStreakDays = 0;
+  const todayKey = toLocalDateKey(now);
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  const startOffset = dailyBuckets.has(todayKey)
+    ? 0
+    : dailyBuckets.has(toLocalDateKey(yesterday))
+      ? 1
+      : -1;
+  if (startOffset >= 0) {
+    for (let i = startOffset; i < 365; i++) {
+      const checkDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+      if (dailyBuckets.has(toLocalDateKey(checkDay))) {
+        currentStreakDays += 1;
+      } else {
+        break;
+      }
+    }
+  }
+
+  const courseBreakdowns: CourseMetricRow[] = params.courses.map((course) => {
+    const lessons = params.lessonsByCourse[course.id] || [];
+    const courseTotal = lessons.length > 0 ? lessons.length : Math.max(0, course.totalPages || 0);
+    const prog = params.progressMap[course.id];
+    const completedCount = prog?.completedLessonIds.length || 0;
+    const boundedPassed = Math.min(courseTotal, completedCount);
+    const courseAttempts = sortedAttempts.filter((a) => a.courseId === course.id);
+    const avgQuizPct =
+      courseAttempts.length > 0
+        ? Math.round(
+            courseAttempts.reduce((s, a) => s + a.percentage, 0) / courseAttempts.length
+          )
+        : null;
+    return {
+      courseId: course.id,
+      title: course.title,
+      sourceType: course.sourceType,
+      lessonsPassed: boundedPassed,
+      totalLessons: courseTotal,
+      completionPct: courseTotal > 0 ? Math.round((boundedPassed / courseTotal) * 100) : 0,
+      avgQuizPct,
+      attemptsCount: courseAttempts.length,
+      lastStudiedAt: courseAttempts[0]?.timestamp || prog?.updatedAt || null,
+    };
+  });
+
+  return {
+    totalCourses: params.courses.length,
+    completedCourses,
+    totalLessons,
+    lessonsPassed,
+    overallCompletionPct: totalLessons > 0 ? Math.round((lessonsPassed / totalLessons) * 100) : 0,
+    totalQuizAttempts,
+    passedAttempts,
+    passRatePct,
+    averageScorePct,
+    bestScorePct,
+    estimatedStudyMinutes,
+    currentStreakDays,
+    dailyActivity,
+    courseBreakdowns,
+    recentAttempts: sortedAttempts.slice(0, 8),
   };
 }

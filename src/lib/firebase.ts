@@ -2,9 +2,11 @@ import { Capacitor } from '@capacitor/core';
 import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
 import { initializeApp } from 'firebase/app';
 import {
+  browserLocalPersistence,
   createUserWithEmailAndPassword,
   getAuth,
   GoogleAuthProvider,
+  setPersistence,
   signInWithCredential,
   signInWithEmailAndPassword,
   signInWithPopup,
@@ -18,6 +20,37 @@ const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
+
+void setPersistence(auth, browserLocalPersistence).catch(() => {});
+
+const LAST_ACTIVE_KEY_PREFIX = 'atomize_last_active_v1_';
+
+export function readUserLastActive(uid: string): number | null {
+  try {
+    const raw = localStorage.getItem(`${LAST_ACTIVE_KEY_PREFIX}${uid}`);
+    if (!raw) return null;
+    const num = Number(raw);
+    return Number.isFinite(num) && num > 0 ? num : null;
+  } catch {
+    return null;
+  }
+}
+
+export function recordUserActivity(uid: string, nowMs: number = Date.now()): void {
+  try {
+    localStorage.setItem(`${LAST_ACTIVE_KEY_PREFIX}${uid}`, String(nowMs));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearUserActivity(uid: string): void {
+  try {
+    localStorage.removeItem(`${LAST_ACTIVE_KEY_PREFIX}${uid}`);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -84,6 +117,7 @@ export async function testConnection(): Promise<void> {
 void testConnection();
 
 export async function signInWithGoogle() {
+  await setPersistence(auth, browserLocalPersistence).catch(() => {});
   if (Capacitor.isNativePlatform()) {
     const result = await FirebaseAuthentication.signInWithGoogle();
     const idToken = result.credential?.idToken;
@@ -91,25 +125,38 @@ export async function signInWithGoogle() {
       throw new Error('Google Sign-In did not return an ID token.');
     }
     const credential = GoogleAuthProvider.credential(idToken);
-    return signInWithCredential(auth, credential);
+    const userCredential = await signInWithCredential(auth, credential);
+    recordUserActivity(userCredential.user.uid);
+    return userCredential;
   }
-  return signInWithPopup(auth, googleProvider);
+  const userCredential = await signInWithPopup(auth, googleProvider);
+  recordUserActivity(userCredential.user.uid);
+  return userCredential;
 }
 
 export async function signUpWithEmail(name: string, email: string, password: string) {
+  await setPersistence(auth, browserLocalPersistence).catch(() => {});
   const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
   const cleanName = name.trim();
   if (cleanName) {
     await updateProfile(credential.user, { displayName: cleanName });
   }
+  recordUserActivity(credential.user.uid);
   return credential;
 }
 
 export async function signInWithEmail(email: string, password: string) {
-  return signInWithEmailAndPassword(auth, email.trim(), password);
+  await setPersistence(auth, browserLocalPersistence).catch(() => {});
+  const credential = await signInWithEmailAndPassword(auth, email.trim(), password);
+  recordUserActivity(credential.user.uid);
+  return credential;
 }
 
-export async function signOutAccount() {
+export async function signOutAccount(uid?: string) {
+  const targetUid = uid || auth.currentUser?.uid;
+  if (targetUid) {
+    clearUserActivity(targetUid);
+  }
   if (Capacitor.isNativePlatform()) {
     await FirebaseAuthentication.signOut().catch(() => {});
   }

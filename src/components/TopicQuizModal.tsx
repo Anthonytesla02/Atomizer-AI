@@ -19,6 +19,14 @@ interface TopicQuizModalProps {
   lesson: LessonData;
   hasNextLesson: boolean;
   onPassAndContinue: (result: ReturnType<typeof formatQuizResultRecord>, moveNext: boolean) => void;
+  onRecordAttempt?: (attempt: {
+    lesson: LessonData;
+    score: number;
+    total: number;
+    percentage: number;
+    passed: boolean;
+    completedAt: string;
+  }) => void;
   onClose: () => void;
 }
 
@@ -26,6 +34,7 @@ export function TopicQuizModal({
   lesson,
   hasNextLesson,
   onPassAndContinue,
+  onRecordAttempt,
   onClose,
 }: TopicQuizModalProps) {
   const [questions, setQuestions] = useState<ActiveQuizQuestion[]>([]);
@@ -92,8 +101,17 @@ export function TopicQuizModal({
       setIsFinished(true);
       const finalArray = questions.map((_, idx) => selectedAnswers[idx] ?? -1);
       const report = gradeQuizAttempt(questions, finalArray, QUIZ_PASS_THRESHOLD);
+      const completedAt = new Date().toISOString();
+      onRecordAttempt?.({
+        lesson,
+        score: report.score,
+        total: report.total,
+        percentage: report.percentage,
+        passed: report.passed,
+        completedAt,
+      });
       if (report.passed) {
-        onPassAndContinue(formatQuizResultRecord(report, new Date().toISOString()), false);
+        onPassAndContinue(formatQuizResultRecord(report, completedAt), false);
       }
     }
   }

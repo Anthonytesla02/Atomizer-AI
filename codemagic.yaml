@@ -2,16 +2,20 @@ workflows:
   atomize-android-apk:
     name: Atomize Android APK
     max_build_duration: 30
-    instance_type: linux_x2
+    instance_type: mac_mini_m2
     environment:
-      node: 22.14.0
+      node: "24"
       java: 21
       vars:
         CAPACITOR_ANDROID_PATH: android
     scripts:
       - name: Install dependencies
         script: |
-          npm ci
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install
+          fi
       - name: Build web bundle
         script: |
           npm run build

@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "1007823956820",
+    "project_id": "gen-lang-client-0559596909",
+    "storage_bucket": "gen-lang-client-0559596909.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1007823956820:android:b37c90e11bffca7b4ab6c1",
+        "android_client_info": {
+          "package_name": "com.atomize.studyapp"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "1007823956820-d2m8r7t5rrb1fmf6emnlnebk2bfn25nl.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDKMZ3gnHhjbvHM9XFXvcN7G2Edn0PbC0A"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "1007823956820-d2m8r7t5rrb1fmf6emnlnebk2bfn25nl.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

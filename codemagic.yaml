@@ -8,6 +8,9 @@ workflows:
       java: 21
       vars:
         CAPACITOR_ANDROID_PATH: android
+    cache:
+      cache_paths:
+        - ~/.android
     scripts:
       - name: Install dependencies
         script: |
@@ -24,6 +27,24 @@ workflows:
           if [ ! -d "android" ]; then
             npx cap add android
           fi
+          if ! grep -q "rgcfaIncludeGoogle" android/variables.gradle; then
+            node -e '
+              const fs = require("fs");
+              let v = fs.readFileSync("android/variables.gradle", "utf8");
+              v = v.replace("ext {", "ext {\n    rgcfaIncludeGoogle = true");
+              fs.writeFileSync("android/variables.gradle", v);
+            '
+          fi
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            node -e '
+              const fs = require("fs");
+              const raw = (process.env.GOOGLE_SERVICES_JSON || "").trim();
+              const out = raw.startsWith("{") ? raw : Buffer.from(raw, "base64").toString("utf8");
+              fs.writeFileSync("android/app/google-services.json", out);
+            '
+          elif [ -f "google-services.json" ]; then
+            cp google-services.json android/app/google-services.json
+          fi
           npx cap sync android
       - name: Build Android APK
         script: |
@@ -33,7 +54,40 @@ workflows:
           elif [ -n "$ANDROID_HOME" ]; then
             echo "sdk.dir=$ANDROID_HOME" > local.properties
           fi
+          if [ -n "$CM_KEYSTORE_PATH" ] || [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            if [ -n "$CM_KEYSTORE_PATH" ]; then
+              cp "$CM_KEYSTORE_PATH" app/atomize-signing.keystore
+            else
+              node -e '
+                const fs = require("fs");
+                fs.writeFileSync("app/atomize-signing.keystore", Buffer.from(process.env.ANDROID_KEYSTORE_BASE64, "base64"));
+              '
+            fi
+            node -e '
+              const fs = require("fs");
+              let g = fs.readFileSync("app/build.gradle", "utf8");
+              if (!g.includes("signingConfigs")) {
+                const cfg = `
+    signingConfigs {
+        atomize {
+            storeFile file("atomize-signing.keystore")
+            storePassword System.getenv("CM_KEYSTORE_PASSWORD") ?: System.getenv("ANDROID_KEYSTORE_PASSWORD")
+            keyAlias System.getenv("CM_KEY_ALIAS") ?: System.getenv("ANDROID_KEY_ALIAS")
+            keyPassword System.getenv("CM_KEY_PASSWORD") ?: System.getenv("ANDROID_KEY_PASSWORD")
+        }
+    }
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.atomize
+        }`;
+                g = g.replace("    buildTypes {", cfg);
+                fs.writeFileSync("app/build.gradle", g);
+              }
+            '
+          fi
           chmod +x gradlew
           ./gradlew assembleDebug
+          echo "=== APK Signing Certificate Fingerprints (add SHA-1 & SHA-256 to Firebase Android app) ==="
+          keytool -printcert -jarfile app/build/outputs/apk/debug/app-debug.apk || true
     artifacts:
       - android/app/build/outputs/**/*.apk

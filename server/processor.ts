@@ -16,7 +16,12 @@ import type {
   LessonData,
   QuizQuestion,
 } from '../src/types/course.ts';
-import { sanitizeDocId, splitTextIntoTocSections, validateOpenStaxUrl } from '../src/utils/studyLogic.ts';
+import {
+  formatBookSlugTitle,
+  sanitizeDocId,
+  splitTextIntoTocSections,
+  validateOpenStaxUrl,
+} from '../src/utils/studyLogic.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -484,46 +489,91 @@ export async function processOpenStaxLink(params: {
     throw new Error(validation.error || 'Invalid OpenStax URL.');
   }
 
-  const chapterNum = params.chapterNumber && OPENSTAX_CHAPTER_PRESETS[params.chapterNumber] ? params.chapterNumber : 3;
-  let targetTitle = `Chemistry 2e — ${OPENSTAX_CHAPTER_PRESETS[chapterNum].chapterTitle}`;
-  let targetPages = OPENSTAX_CHAPTER_PRESETS[chapterNum].pages.map((p) => ({
-    ...p,
-    chapterTitle: OPENSTAX_CHAPTER_PRESETS[chapterNum].chapterTitle,
-    url: `https://openstax.org/books/chemistry-2e/pages/${p.slug}`,
-  }));
+  const bookSlug = validation.bookSlug || 'chemistry-2e';
+  const bookTitle = formatBookSlugTitle(bookSlug);
+  const chapterNum = Math.max(1, Number(params.chapterNumber) || 1);
+  let targetTitle = `${bookTitle} — Chapter ${chapterNum}`;
+  let targetPages: Array<{ slug: string; title: string; chapterTitle: string; url: string }> = [];
 
   if (validation.sectionSlug) {
     const cleanTitle = validation.sectionSlug
       .replace(/-/g, ' ')
       .replace(/^\d+\s+\d+\s+/, (m) => m.trim().replace(/\s+/, '.') + ' ');
-    targetTitle = `Chemistry 2e — ${cleanTitle}`;
+    targetTitle = `${bookTitle} — ${cleanTitle}`;
     targetPages = [
       {
         slug: validation.sectionSlug,
         title: cleanTitle,
-        chapterTitle: 'OpenStax Chemistry 2e Selection',
+        chapterTitle: `${bookTitle} Selection`,
         url: validation.normalizedUrl,
       },
     ];
+  } else if (bookSlug === 'chemistry-2e' && OPENSTAX_CHAPTER_PRESETS[chapterNum]) {
+    targetTitle = `${bookTitle} — ${OPENSTAX_CHAPTER_PRESETS[chapterNum].chapterTitle}`;
+    targetPages = OPENSTAX_CHAPTER_PRESETS[chapterNum].pages.map((p) => ({
+      ...p,
+      chapterTitle: OPENSTAX_CHAPTER_PRESETS[chapterNum].chapterTitle,
+      url: `https://openstax.org/books/chemistry-2e/pages/${p.slug}`,
+    }));
   }
 
-  const courseId = sanitizeDocId(`openstax-ch${chapterNum}-${crypto.randomBytes(3).toString('hex')}`, 'openstax-course');
+  const courseId = sanitizeDocId(`openstax-${bookSlug}-ch${chapterNum}-${crypto.randomBytes(3).toString('hex')}`, 'openstax-course');
   const sessionId = `ingest-${crypto.randomBytes(4).toString('hex')}`;
 
   params.onProgress?.({
     stage: 'discovering',
-    message: `Preparing ${targetPages.length} OpenStax TOC lessons...`,
+    message: `Reading ${bookTitle} table of contents...`,
     processedPages: 0,
-    totalPages: targetPages.length,
+    totalPages: Math.max(1, targetPages.length),
   });
 
   const lessons: LessonData[] = [];
   try {
+    const initialUrl = targetPages[0]?.url || `https://openstax.org/books/${bookSlug}/pages/preface`;
     await execFileAsync(
       'playwright-cli',
-      [`-s=${sessionId}`, 'open', '--browser=chromium', targetPages[0].url],
+      [`-s=${sessionId}`, 'open', '--browser=chromium', initialUrl],
       { timeout: 30000 }
     );
+
+    if (targetPages.length === 0) {
+      const tocScript = `async (page) => {
+        try { await page.getByRole("button", { name: "Reject All" }).click({ timeout: 1200 }); } catch {}
+        await page.waitForSelector('a[href*="/pages/"]', { timeout: 15000 }).catch(() => {});
+        const found = await page.evaluate(({ slug, ch }) => {
+          const links = Array.from(document.querySelectorAll('a[href*="/books/' + slug + '/pages/"]'));
+          const seen = new Set();
+          const out = [];
+          const re = new RegExp('^/books/' + slug + '/pages/(' + ch + '-[a-z0-9-]+)$', 'i');
+          for (const a of links) {
+            const href = new URL(a.href, window.location.origin).pathname;
+            const m = href.match(re);
+            if (!m || seen.has(m[1])) continue;
+            seen.add(m[1]);
+            const title = (a.textContent || m[1]).replace(/\\s+/g, ' ').trim();
+            out.push({ slug: m[1], title, url: 'https://openstax.org' + href });
+          }
+          return out.slice(0, 10);
+        }, { slug: ${JSON.stringify(bookSlug)}, ch: ${chapterNum} });
+        return "ATOMIZE_TOC_START" + JSON.stringify(found) + "ATOMIZE_TOC_END";
+      }`;
+      const { stdout: tocOut } = await execFileAsync('playwright-cli', [`-s=${sessionId}`, 'run-code', tocScript], {
+        timeout: 30000,
+      });
+      const tocMatch = tocOut.match(/ATOMIZE_TOC_START([\s\S]*?)ATOMIZE_TOC_END/);
+      const tocLinks = tocMatch
+        ? (JSON.parse(JSON.parse(`"${tocMatch[1]}"`)) as Array<{ slug: string; title: string; url: string }>)
+        : [];
+      if (tocLinks.length === 0) {
+        throw new Error(
+          `Could not locate Chapter ${chapterNum} pages automatically for "${bookTitle}". Try pasting a direct OpenStax section page URL (/books/${bookSlug}/pages/...).`
+        );
+      }
+      targetPages = tocLinks.map((item) => ({
+        ...item,
+        chapterTitle: `Chapter ${chapterNum}`,
+      }));
+    }
 
     for (let i = 0; i < targetPages.length; i++) {
       const p = targetPages[i];
@@ -651,7 +701,7 @@ export async function processOpenStaxLink(params: {
       const structured = await generateStructuredLesson({
         title: p.title,
         chapterTitle: p.chapterTitle,
-        rawText: pageMeta.rawText || `OpenStax Chemistry 2e section: ${p.title}`,
+        rawText: pageMeta.rawText || `OpenStax ${bookTitle} section: ${p.title}`,
         captures: savedCaptures,
       });
 
@@ -701,10 +751,13 @@ export async function processOpenStaxLink(params: {
       id: courseId,
       ownerId: params.ownerId,
       title: targetTitle,
-      subtitle: `${lessons.length} OpenStax Chemistry 2e lessons captured with figures, formulas, and quizzes.`,
+      subtitle: `${lessons.length} OpenStax ${bookTitle} lessons captured with figures, formulas, and quizzes.`,
       sourceType: 'openstax',
       sourceUrl: validation.normalizedUrl,
-      coverImage: '/src/assets/images/chemistry_course_cover_1797359817730.jpg',
+      coverImage:
+        bookSlug === 'chemistry-2e'
+          ? '/src/assets/images/chemistry_course_cover_1797359817730.jpg'
+          : '/src/assets/images/upload_portal_visual_1797359818672.jpg',
       status: 'ready',
       totalPages: lessons.length,
       processedPages: lessons.length,

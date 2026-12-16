@@ -1,7 +1,8 @@
+import { Capacitor } from '@capacitor/core';
 import { AlertCircle, ArrowLeft, FileText, Globe, Upload } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import type { FullCourseBundle } from '../types/course';
-import { validateOpenStaxUrl } from '../utils/studyLogic';
+import { buildLocalTextCourseBundle, validateOpenStaxUrl } from '../utils/studyLogic';
 import { ProcessingSkeleton } from './SkeletonLoader';
 
 interface CoursePortalProps {
@@ -12,13 +13,7 @@ interface CoursePortalProps {
   onBack: () => void;
 }
 
-const OPENSTAX_CHAPTERS = [
-  { num: 3, label: 'Chapter 3: Composition of Substances and Solutions (5 lessons)' },
-  { num: 4, label: 'Chapter 4: Stoichiometry of Chemical Reactions (6 lessons)' },
-  { num: 5, label: 'Chapter 5: Thermochemistry (4 lessons)' },
-  { num: 1, label: 'Chapter 1: Essential Ideas (7 lessons)' },
-  { num: 2, label: 'Chapter 2: Atoms, Molecules, and Ions (8 lessons)' },
-];
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 
 export function CoursePortal({
   ownerId,
@@ -30,8 +25,8 @@ export function CoursePortal({
   const [mode, setMode] = useState<'file' | 'link'>('file');
   const [courseTitle, setCourseTitle] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [openStaxUrl, setOpenStaxUrl] = useState('https://openstax.org/details/books/chemistry-2e');
-  const [chapterNumber, setChapterNumber] = useState<number>(3);
+  const [openStaxUrl, setOpenStaxUrl] = useState('');
+  const [chapterNumber, setChapterNumber] = useState<number>(1);
   const [error, setError] = useState<string | null>(null);
   const [processingState, setProcessingState] = useState<{
     active: boolean;
@@ -45,8 +40,12 @@ export function CoursePortal({
     totalPages: 1,
   });
 
+  const urlCheck = openStaxUrl.trim() ? validateOpenStaxUrl(openStaxUrl) : null;
+  const isSectionLink = Boolean(urlCheck?.valid && urlCheck.sectionSlug);
+
   async function consumeSseResponse(response: Response) {
-    if (!response.ok && !response.headers.get('content-type')?.includes('text/event-stream')) {
+    const contentType = response.headers.get('content-type') || '';
+    if (!response.ok && !contentType.includes('text/event-stream')) {
       const data = (await response.json().catch(() => ({}))) as { error?: string };
       throw new Error(data.error || 'Processing request failed.');
     }
@@ -116,6 +115,7 @@ export function CoursePortal({
       return;
     }
 
+    const ext = selectedFile.name.split('.').pop()?.toLowerCase() || '';
     setProcessingState({
       active: true,
       stageLabel: `Uploading and extracting ${selectedFile.name}...`,
@@ -129,16 +129,47 @@ export function CoursePortal({
       formData.append('courseTitle', cleanTitle);
       formData.append('ownerId', ownerId);
 
-      const response = await fetch('/api/courses/process-upload', {
+      const response = await fetch(`${API_BASE}/api/courses/process-upload`, {
         method: 'POST',
         headers: { Accept: 'text/event-stream' },
         body: formData,
       });
 
+      const contentType = response.headers.get('content-type') || '';
+      if (!contentType.includes('text/event-stream') && !contentType.includes('application/json')) {
+        throw new Error('BACKEND_UNAVAILABLE');
+      }
+
       const bundle = await consumeSseResponse(response);
       await onCourseReady(bundle);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Unable to process file.');
+      // On standalone Capacitor APK without a hosted backend URL, process .md / .txt directly on device
+      if ((ext === 'md' || ext === 'txt') && (Capacitor.isNativePlatform() || (err instanceof Error && err.message === 'BACKEND_UNAVAILABLE'))) {
+        try {
+          const text = await selectedFile.text();
+          const localBundle = buildLocalTextCourseBundle({
+            courseTitle: cleanTitle,
+            rawText: text,
+            fileName: selectedFile.name,
+            sourceType: ext,
+            ownerId,
+          });
+          await onCourseReady(localBundle);
+          return;
+        } catch (localErr: unknown) {
+          setError(localErr instanceof Error ? localErr.message : 'Unable to parse text file.');
+          setProcessingState((prev) => ({ ...prev, active: false }));
+          return;
+        }
+      }
+
+      if (Capacitor.isNativePlatform() && !API_BASE) {
+        setError(
+          'PDF and Word (.docx) processing requires a connected Atomize server URL (VITE_API_BASE_URL). Markdown (.md) and Plain Text (.txt) files work directly on-device.'
+        );
+      } else {
+        setError(err instanceof Error && err.message !== 'BACKEND_UNAVAILABLE' ? err.message : 'Unable to process file.');
+      }
       setProcessingState((prev) => ({ ...prev, active: false }));
     }
   }
@@ -157,11 +188,11 @@ export function CoursePortal({
       active: true,
       stageLabel: 'Opening OpenStax pages in TOC order...',
       processedPages: 0,
-      totalPages: 5,
+      totalPages: isSectionLink ? 1 : 5,
     });
 
     try {
-      const response = await fetch('/api/courses/process-openstax', {
+      const response = await fetch(`${API_BASE}/api/courses/process-openstax`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -174,10 +205,21 @@ export function CoursePortal({
         }),
       });
 
+      const contentType = response.headers.get('content-type') || '';
+      if (!contentType.includes('text/event-stream') && !contentType.includes('application/json')) {
+        throw new Error('BACKEND_UNAVAILABLE');
+      }
+
       const bundle = await consumeSseResponse(response);
       await onCourseReady(bundle);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Unable to process OpenStax link.');
+      if (Capacitor.isNativePlatform() && !API_BASE) {
+        setError(
+          'OpenStax page capture requires a connected Atomize backend URL (VITE_API_BASE_URL). You can upload .md or .txt study files directly on your phone.'
+        );
+      } else {
+        setError(err instanceof Error && err.message !== 'BACKEND_UNAVAILABLE' ? err.message : 'Unable to process OpenStax link.');
+      }
       setProcessingState((prev) => ({ ...prev, active: false }));
     }
   }
@@ -207,10 +249,10 @@ export function CoursePortal({
             <div className="space-y-4">
               <p className="text-xs font-medium text-[#1D4ED8]">Course Ingestion Portal</p>
               <h1 className="text-2xl md:text-3xl font-bold text-[#182230] leading-tight">
-                Process every page before opening your course.
+                Build a bite-sized course from any subject.
               </h1>
               <p className="text-sm text-[#182230]/75 leading-relaxed">
-                Upload study notes or submit an OpenStax Chemistry 2e chapter link. Each page is captured, distilled into plain English without losing formulas or examples, and paired with topic quizzes before joining your library.
+                Upload lecture notes, study guides, or textbooks (.pdf, .md, .txt, .docx), or submit any OpenStax textbook link. Every page is distilled into plain English without losing formulas or examples and paired with topic mastery quizzes.
               </p>
 
               {!isSignedIn && (
@@ -219,14 +261,14 @@ export function CoursePortal({
                     Save courses to your personal account
                   </p>
                   <p className="text-xs text-[#182230]/70 leading-relaxed">
-                    Sign in with Google to save uploaded courses and sync quiz unlocks permanently in your database.
+                    Create an account or sign in to save courses and sync quiz progress across devices.
                   </p>
                   <button
                     type="button"
                     onClick={() => void onRequireSignIn()}
                     className="min-h-[40px] px-4 py-2 bg-[#1D4ED8] text-white text-xs font-semibold rounded-lg hover:bg-[#1D4ED8]/90 transition-colors cursor-pointer"
                   >
-                    Sign In with Google
+                    Create Account / Sign In
                   </button>
                 </div>
               )}
@@ -306,7 +348,7 @@ export function CoursePortal({
                     type="text"
                     value={courseTitle}
                     onChange={(e) => setCourseTitle(e.target.value)}
-                    placeholder="e.g. Organic Chemistry Midterm Notes"
+                    placeholder="e.g. Macroeconomics 101 or Cell Biology Notes"
                     className="w-full min-h-[44px] px-4 bg-[#F7F8FA] border border-[#182230]/15 rounded-xl text-sm text-[#182230] placeholder:text-[#182230]/45 focus:outline-none focus:border-[#1D4ED8]"
                   />
                 </div>
@@ -347,38 +389,40 @@ export function CoursePortal({
               <form onSubmit={handleSubmitLink} className="space-y-5">
                 <div className="space-y-2">
                   <label htmlFor="openstax-url-input" className="block text-sm font-medium text-[#182230]">
-                    OpenStax Chemistry 2e URL
+                    OpenStax Book or Section URL
                   </label>
                   <input
                     id="openstax-url-input"
                     type="url"
                     value={openStaxUrl}
                     onChange={(e) => setOpenStaxUrl(e.target.value)}
-                    placeholder="https://openstax.org/details/books/chemistry-2e"
-                    className="w-full min-h-[44px] px-4 bg-[#F7F8FA] border border-[#182230]/15 rounded-xl text-sm font-mono text-[#182230] focus:outline-none focus:border-[#1D4ED8]"
+                    placeholder="https://openstax.org/details/books/biology-2e"
+                    className="w-full min-h-[44px] px-4 bg-[#F7F8FA] border border-[#182230]/15 rounded-xl text-sm font-mono text-[#182230] placeholder:text-[#182230]/45 focus:outline-none focus:border-[#1D4ED8]"
                   />
                   <p className="text-xs text-[#182230]/60">
-                    Supports the Chemistry 2e book link or any direct OpenStax section URL.
+                    Paste any OpenStax book URL (e.g. Biology 2e, University Physics, Calculus, Economics) or a direct section page URL.
                   </p>
                 </div>
 
-                <div className="space-y-2">
-                  <label htmlFor="openstax-chapter-select" className="block text-sm font-medium text-[#182230]">
-                    Chapter Selection
-                  </label>
-                  <select
-                    id="openstax-chapter-select"
-                    value={chapterNumber}
-                    onChange={(e) => setChapterNumber(Number(e.target.value))}
-                    className="w-full min-h-[44px] pl-4 pr-10 bg-[#F7F8FA] border border-[#182230]/15 rounded-xl text-sm text-[#182230] focus:outline-none focus:border-[#1D4ED8]"
-                  >
-                    {OPENSTAX_CHAPTERS.map((ch) => (
-                      <option key={ch.num} value={ch.num}>
-                        {ch.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                {!isSectionLink && (
+                  <div className="space-y-2">
+                    <label htmlFor="openstax-chapter-input" className="block text-sm font-medium text-[#182230]">
+                      Chapter Number
+                    </label>
+                    <input
+                      id="openstax-chapter-input"
+                      type="number"
+                      min={1}
+                      max={40}
+                      value={chapterNumber}
+                      onChange={(e) => setChapterNumber(Math.max(1, Number(e.target.value) || 1))}
+                      className="w-full min-h-[44px] px-4 bg-[#F7F8FA] border border-[#182230]/15 rounded-xl text-sm text-[#182230] focus:outline-none focus:border-[#1D4ED8]"
+                    />
+                    <p className="text-xs text-[#182230]/60">
+                      Fetches the Table of Contents sections for this chapter in reading order.
+                    </p>
+                  </div>
+                )}
 
                 <button
                   type="submit"

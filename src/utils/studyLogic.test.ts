@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildLocalTextCourseBundle,
   calculateCourseProgress,
+  formatBookSlugTitle,
   gradeQuizAttempt,
   isLessonUnlocked,
   sanitizeDocId,
@@ -11,15 +13,21 @@ import {
 } from './studyLogic';
 import type { QuizQuestion } from '../types/course';
 
-test('validateOpenStaxUrl allows valid OpenStax HTTPS URLs and blocks SSRF/other hosts', () => {
-  assert.equal(validateOpenStaxUrl('https://openstax.org/details/books/chemistry-2e').valid, true);
+test('validateOpenStaxUrl allows any valid OpenStax book or section HTTPS URL and blocks SSRF/other hosts', () => {
+  assert.equal(validateOpenStaxUrl('https://openstax.org/details/books/biology-2e').bookSlug, 'biology-2e');
+  assert.equal(validateOpenStaxUrl('https://openstax.org/books/university-physics-volume-1').bookSlug, 'university-physics-volume-1');
   assert.equal(
     validateOpenStaxUrl('https://openstax.org/books/chemistry-2e/pages/1-4-measurements').sectionSlug,
     '1-4-measurements'
   );
   assert.equal(validateOpenStaxUrl('http://127.0.0.1:3000/secret').valid, false);
-  assert.equal(validateOpenStaxUrl('https://example.com/books/chemistry-2e').valid, false);
+  assert.equal(validateOpenStaxUrl('https://example.com/books/biology-2e').valid, false);
   assert.equal(validateOpenStaxUrl('not-a-url').valid, false);
+});
+
+test('formatBookSlugTitle formats arbitrary OpenStax slugs cleanly', () => {
+  assert.equal(formatBookSlugTitle('biology-2e'), 'Biology 2e');
+  assert.equal(formatBookSlugTitle('principles-economics-3e'), 'Principles Economics 3e');
 });
 
 test('shuffleQuizForAttempt selects bounded questions and preserves correct answer mapping', () => {
@@ -83,15 +91,29 @@ test('calculateCourseProgress counts unique completed lessons accurately', () =>
 });
 
 test('splitTextIntoTocSections preserves Markdown headings and splits oversized text', () => {
-  const md = `# Unit One\n\n## 1.1 Atoms\n${'Atoms make up matter. '.repeat(20)}\n\n## 1.2 Bonds\n${'Bonds connect atoms together. '.repeat(20)}`;
-  const sections = splitTextIntoTocSections(md, 'Chemistry Notes', 4000);
+  const md = `# Unit One\n\n## 1.1 Supply\n${'Supply increases when price rises. '.repeat(20)}\n\n## 1.2 Demand\n${'Demand falls when price rises. '.repeat(20)}`;
+  const sections = splitTextIntoTocSections(md, 'Economics Notes', 4000);
   assert.equal(sections.length, 2);
   assert.equal(sections[0].chapterTitle, 'Unit One');
-  assert.equal(sections[0].title, '1.1 Atoms');
-  assert.equal(sections[1].title, '1.2 Bonds');
+  assert.equal(sections[0].title, '1.1 Supply');
+  assert.equal(sections[1].title, '1.2 Demand');
+});
+
+test('buildLocalTextCourseBundle creates valid lessons and quizzes for any subject', () => {
+  const bundle = buildLocalTextCourseBundle({
+    courseTitle: 'World History Notes',
+    rawText: `# Unit 1: Trade Routes\n\n## Silk Road\nMerchants connected East Asia and the Mediterranean across overland caravans. Cultural ideas and technologies spread alongside silk and spices.\n\n## Indian Ocean\nMonsoon winds enabled predictable seasonal maritime trade across coastal ports.`,
+    fileName: 'history.md',
+    sourceType: 'md',
+    ownerId: 'user-1',
+  });
+  assert.equal(bundle.course.title, 'World History Notes');
+  assert.equal(bundle.lessons.length, 2);
+  assert.ok(bundle.lessons[0].chunks.length >= 1);
+  assert.ok(bundle.lessons[0].quizPool.length >= 3);
 });
 
 test('sanitizeDocId generates safe Firestore identifiers', () => {
-  assert.equal(sanitizeDocId('Chemistry 2e / Ch. 1!'), 'chemistry-2e-ch-1');
+  assert.equal(sanitizeDocId('Biology 2e / Ch. 1!'), 'biology-2e-ch-1');
   assert.equal(sanitizeDocId('   ', 'fallback-id'), 'fallback-id');
 });

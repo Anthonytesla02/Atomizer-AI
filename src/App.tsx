@@ -3,16 +3,19 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { Capacitor, SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { BookOpen, LogIn, LogOut, PlusSquare, User as UserIcon } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import defaultCourseRaw from './data/chemistry2e.json';
+import { AuthModal } from './components/AuthModal';
 import { CourseLibrary } from './components/CourseLibrary';
 import { CoursePortal } from './components/CoursePortal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LessonReader } from './components/LessonReader';
 import { TopicQuizModal } from './components/TopicQuizModal';
 import {
+  deleteCourseFromFirestore,
   ensureDefaultCourseInFirestore,
   fetchCourseLessonsFromFirestore,
   fetchUserCoursesFromFirestore,
@@ -21,7 +24,7 @@ import {
   saveUserProgressToFirestore,
   syncUserProfile,
 } from './lib/courseStore';
-import { auth, signInWithGoogle, signOutAccount } from './lib/firebase';
+import { auth, signOutAccount } from './lib/firebase';
 import type {
   CourseProgress,
   CourseRecord,
@@ -32,6 +35,7 @@ import type {
 
 const DEFAULT_BUNDLE = defaultCourseRaw as FullCourseBundle;
 const GUEST_STORAGE_KEY = 'atomize_guest_state_v1';
+const SAMPLE_DISMISSED_KEY = 'atomize_sample_dismissed_v1';
 
 type ActiveView = 'library' | 'portal' | 'reader';
 
@@ -81,6 +85,13 @@ function StudyApp() {
   const [loadingActiveLessons, setLoadingActiveLessons] = useState(false);
   const [activeLessonIndex, setActiveLessonIndex] = useState(0);
   const [quizLesson, setQuizLesson] = useState<LessonData | null>(null);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+
+  useEffect(() => {
+    if (Capacitor.isNativePlatform()) {
+      SystemBars.setStyle({ style: SystemBarsStyle.Light }).catch(() => {});
+    }
+  }, []);
 
   // Auth readiness gate & Firestore hydration
   useEffect(() => {
@@ -92,31 +103,36 @@ function StudyApp() {
         setLoadingCourses(true);
         try {
           await syncUserProfile(nextUser);
-          const defaultRec = await ensureDefaultCourseInFirestore(nextUser.uid, DEFAULT_BUNDLE);
           const [cloudCourses, cloudProgress] = await Promise.all([
             fetchUserCoursesFromFirestore(nextUser.uid),
             fetchUserProgressMap(nextUser.uid),
           ]);
 
-          const merged = cloudCourses.some((c) => c.id === defaultRec.id)
-            ? cloudCourses
-            : [defaultRec, ...cloudCourses];
+          let finalCourses = cloudCourses;
+          const sampleDismissed = localStorage.getItem(SAMPLE_DISMISSED_KEY) === '1';
+          if (cloudCourses.length === 0 && !sampleDismissed) {
+            const defaultRec = await ensureDefaultCourseInFirestore(nextUser.uid, DEFAULT_BUNDLE);
+            finalCourses = [defaultRec];
+            setLessonsByCourse((prev) => ({
+              ...prev,
+              [defaultRec.id]: DEFAULT_BUNDLE.lessons,
+            }));
+          }
 
-          setCourses(merged);
-          setLessonsByCourse((prev) => ({
-            ...prev,
-            [defaultRec.id]: DEFAULT_BUNDLE.lessons,
-          }));
+          setCourses(finalCourses);
           setProgressMap(cloudProgress);
           setActiveCourseId((cur) =>
-            merged.some((c) => c.id === cur) ? cur : defaultRec.id
+            finalCourses.some((c) => c.id === cur) ? cur : (finalCourses[0]?.id || '')
           );
         } finally {
           setLoadingCourses(false);
         }
       } else {
         const guest = loadGuestState();
-        const allBundles = [DEFAULT_BUNDLE, ...guest.extraCourses];
+        const sampleDismissed = localStorage.getItem(SAMPLE_DISMISSED_KEY) === '1';
+        const allBundles = sampleDismissed
+          ? guest.extraCourses
+          : [DEFAULT_BUNDLE, ...guest.extraCourses];
         setCourses(allBundles.map((b) => b.course));
         const map: Record<string, LessonData[]> = {};
         for (const b of allBundles) {
@@ -125,6 +141,9 @@ function StudyApp() {
         setExtraGuestCourses(guest.extraCourses);
         setLessonsByCourse(map);
         setProgressMap(guest.progressMap);
+        setActiveCourseId((cur) =>
+          allBundles.some((b) => b.course.id === cur) ? cur : (allBundles[0]?.course.id || '')
+        );
         setLoadingCourses(false);
       }
     });
@@ -202,13 +221,43 @@ function StudyApp() {
 
   async function handleSignIn() {
     setAuthError(null);
-    try {
-      await signInWithGoogle();
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Sign-in was cancelled.';
-      if (!msg.includes('popup-closed-by-user')) {
-        setAuthError(msg);
+    setAuthModalOpen(true);
+  }
+
+  async function handleDeleteCourse(courseId: string) {
+    if (courseId.startsWith('openstax-chemistry-2e')) {
+      try {
+        localStorage.setItem(SAMPLE_DISMISSED_KEY, '1');
+      } catch {
+        // ignore storage errors
       }
+    }
+
+    const remaining = courses.filter((c) => c.id !== courseId);
+    setCourses(remaining);
+    setLessonsByCourse((prev) => {
+      const next = { ...prev };
+      delete next[courseId];
+      return next;
+    });
+    setProgressMap((prev) => {
+      const next = { ...prev };
+      delete next[courseId];
+      return next;
+    });
+    if (activeCourseId === courseId) {
+      setActiveCourseId(remaining[0]?.id || '');
+      if (view === 'reader') setView('library');
+    }
+
+    if (user) {
+      await deleteCourseFromFirestore(user.uid, courseId);
+    } else {
+      const nextExtra = extraGuestCourses.filter((b) => b.course.id !== courseId);
+      setExtraGuestCourses(nextExtra);
+      const nextProgress = { ...progressMap };
+      delete nextProgress[courseId];
+      saveGuestState(nextExtra, nextProgress);
     }
   }
 
@@ -283,9 +332,9 @@ function StudyApp() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F7F8FA] text-[#182230] flex flex-col pb-20 md:pb-8">
+    <div className="min-h-screen bg-[#F7F8FA] text-[#182230] flex flex-col pb-[calc(5rem+var(--safe-bottom))] md:pb-8">
       {/* 3-Zone Top Bar Contract */}
-      <header className="sticky top-0 z-40 bg-[#F7F8FA]/95 backdrop-blur-md border-b border-[#182230]/10">
+      <header className="sticky top-0 z-40 bg-[#F7F8FA] border-b border-[#182230]/10 pt-[var(--safe-top)]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 md:h-16 flex items-center justify-between gap-8">
           {/* Zone 1: Single text wordmark */}
           <button
@@ -377,6 +426,7 @@ function StudyApp() {
             progressMap={progressMap}
             loading={loadingCourses}
             onSelectCourse={(id) => void handleSelectCourse(id)}
+            onDeleteCourse={(id) => void handleDeleteCourse(id)}
             onOpenPortal={() => setView('portal')}
           />
         )}
@@ -411,42 +461,48 @@ function StudyApp() {
       {/* Mobile Bottom Thumb-Zone Navigation (total sticky <= 14% mobile height) */}
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-14 bg-[#F7F8FA]/95 backdrop-blur-md border-t border-[#182230]/10 grid grid-cols-3 items-center"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#F7F8FA] border-t border-[#182230]/10 pb-[var(--safe-bottom)]"
       >
-        <button
-          type="button"
-          onClick={() => setView('library')}
-          className={`h-full flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium cursor-pointer ${
-            view === 'library' ? 'text-[#1D4ED8]' : 'text-[#182230]/65'
-          }`}
-        >
-          <BookOpen className="w-5 h-5" aria-hidden="true" />
-          <span>Library</span>
-        </button>
+        <div className="h-14 grid grid-cols-3 items-center">
+          <button
+            type="button"
+            onClick={() => setView('library')}
+            className={`h-full flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium cursor-pointer ${
+              view === 'library' ? 'text-[#1D4ED8]' : 'text-[#182230]/65'
+            }`}
+          >
+            <BookOpen className="w-5 h-5" aria-hidden="true" />
+            <span>Library</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => setView('portal')}
-          className={`h-full flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium cursor-pointer ${
-            view === 'portal' ? 'text-[#1D4ED8]' : 'text-[#182230]/65'
-          }`}
-        >
-          <PlusSquare className="w-5 h-5" aria-hidden="true" />
-          <span>Add Course</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => setView('portal')}
+            className={`h-full flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium cursor-pointer ${
+              view === 'portal' ? 'text-[#1D4ED8]' : 'text-[#182230]/65'
+            }`}
+          >
+            <PlusSquare className="w-5 h-5" aria-hidden="true" />
+            <span>Add Course</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => {
-            if (activeCourse) void handleSelectCourse(activeCourse.id);
-          }}
-          className={`h-full flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium cursor-pointer ${
-            view === 'reader' ? 'text-[#1D4ED8]' : 'text-[#182230]/65'
-          }`}
-        >
-          <UserIcon className="w-5 h-5" aria-hidden="true" />
-          <span>Study</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (activeCourse) {
+                void handleSelectCourse(activeCourse.id);
+              } else {
+                setView('portal');
+              }
+            }}
+            className={`h-full flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium cursor-pointer ${
+              view === 'reader' ? 'text-[#1D4ED8]' : 'text-[#182230]/65'
+            }`}
+          >
+            <UserIcon className="w-5 h-5" aria-hidden="true" />
+            <span>Study</span>
+          </button>
+        </div>
       </nav>
 
       {/* Randomized Topic Mastery Quiz Modal */}
@@ -458,6 +514,8 @@ function StudyApp() {
           onClose={() => setQuizLesson(null)}
         />
       )}
+
+      {authModalOpen && <AuthModal onClose={() => setAuthModalOpen(false)} />}
     </div>
   );
 }

@@ -41,7 +41,8 @@ export function TopicQuizModal({
     setIsFinished(false);
 
     try {
-      const res = await fetch('/api/quiz/generate', {
+      const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+      const res = await fetch(`${apiBase}/api/quiz/generate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -50,7 +51,7 @@ export function TopicQuizModal({
           fallbackPool: lesson.quizPool,
         }),
       });
-      if (res.ok) {
+      if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
         const data = (await res.json()) as { questions?: QuizQuestion[] };
         if (data.questions && data.questions.length > 0) {
           setQuestions(shuffleQuizForAttempt(data.questions, 5));
@@ -99,7 +100,7 @@ export function TopicQuizModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#182230]/55 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-[#182230]/55 flex items-center justify-center px-4 pt-[calc(1rem+var(--safe-top))] pb-[calc(1rem+var(--safe-bottom))]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="quiz-dialog-title"

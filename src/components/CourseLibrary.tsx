@@ -1,4 +1,4 @@
-import { ArrowRight, BookOpen, CheckCircle2, Lock, Plus, Search } from 'lucide-react';
+import { ArrowRight, BookOpen, CheckCircle2, Lock, Plus, Search, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { CourseProgress, CourseRecord } from '../types/course';
 import { LibrarySkeleton } from './SkeletonLoader';
@@ -8,6 +8,7 @@ interface CourseLibraryProps {
   progressMap: Record<string, CourseProgress>;
   loading: boolean;
   onSelectCourse: (courseId: string) => void;
+  onDeleteCourse: (courseId: string) => void;
   onOpenPortal: () => void;
 }
 
@@ -16,6 +17,7 @@ export function CourseLibrary({
   progressMap,
   loading,
   onSelectCourse,
+  onDeleteCourse,
   onOpenPortal,
 }: CourseLibraryProps) {
   const [searchQuery, setSearchQuery] = useState('');
@@ -31,38 +33,40 @@ export function CourseLibrary({
     });
   }, [courses, searchQuery, sourceFilter]);
 
+  function scrollToLibrary() {
+    document.getElementById('library-heading')?.scrollIntoView({ behavior: 'smooth' });
+  }
+
   return (
     <div className="space-y-8">
-      {/* Editorial Hero */}
+      {/* Generalized Editorial Hero */}
       <section className="bg-white border border-[#182230]/10 rounded-3xl p-6 md:p-8">
         <div className="max-w-3xl space-y-4">
           <p className="text-xs font-medium text-[#1D4ED8] tracking-wide">
-            Bite-Sized Study Library
+            AI Bite-Sized Learning Studio
           </p>
           <h1 className="text-3xl md:text-4xl font-bold tracking-tight text-[#182230] leading-tight">
-            Dense textbooks turned into clear, testable lessons.
+            Turn any textbook, note, or course into clear, testable lessons.
           </h1>
           <p className="text-base text-[#182230]/75 leading-relaxed">
-            Every page is captured, distilled into simple English without losing core formulas or worked examples, and paired with a randomized mastery check before advancing.
+            Upload PDFs, Word docs, Markdown, or study notes, or import any OpenStax textbook link. Every topic is distilled into simple English with preserved formulas, diagrams, and a randomized mastery check before advancing.
           </p>
           <div className="pt-2 flex flex-wrap items-center gap-4">
-            {courses[0] && (
-              <button
-                type="button"
-                onClick={() => onSelectCourse(courses[0].id)}
-                className="inline-flex items-center gap-2 px-5 py-3 min-h-[44px] bg-[#1D4ED8] text-white text-sm font-semibold rounded-xl hover:bg-[#1D4ED8]/90 transition-colors cursor-pointer"
-              >
-                <BookOpen className="w-4 h-4" aria-hidden="true" />
-                <span>Start Studying {courses[0].title}</span>
-              </button>
-            )}
             <button
               type="button"
               onClick={onOpenPortal}
-              className="inline-flex items-center gap-2 px-5 py-3 min-h-[44px] bg-[#182230]/5 text-[#182230] text-sm font-semibold rounded-xl hover:bg-[#182230]/10 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-2 px-5 py-3 min-h-[44px] bg-[#1D4ED8] text-white text-sm font-semibold rounded-xl hover:bg-[#1D4ED8]/90 transition-colors cursor-pointer"
             >
               <Plus className="w-4 h-4" aria-hidden="true" />
-              <span>Upload Course or OpenStax Link</span>
+              <span>Add a Course (Upload or Link)</span>
+            </button>
+            <button
+              type="button"
+              onClick={scrollToLibrary}
+              className="inline-flex items-center gap-2 px-5 py-3 min-h-[44px] bg-[#182230]/5 text-[#182230] text-sm font-semibold rounded-xl hover:bg-[#182230]/10 transition-colors cursor-pointer"
+            >
+              <BookOpen className="w-4 h-4" aria-hidden="true" />
+              <span>Browse Library ({courses.length})</span>
             </button>
           </div>
         </div>
@@ -76,7 +80,7 @@ export function CourseLibrary({
               Course Library
             </h2>
             <p className="text-sm text-[#182230]/65">
-              Select a fully processed course to study topics in Table of Contents order.
+              Select a course to study its topics in Table of Contents order, or import your own material.
             </p>
           </div>
 
@@ -130,15 +134,17 @@ export function CourseLibrary({
             <div className="max-w-xs mx-auto aspect-[4/3] rounded-xl overflow-hidden bg-[#182230]/5">
               <img
                 src="/src/assets/images/study_empty_state_1797359817996.jpg"
-                alt="Minimalist study desk notebook and molecular model"
+                alt="Minimalist study desk with notebook and study cards"
                 className="w-full h-full object-cover"
                 referrerPolicy="no-referrer"
               />
             </div>
             <div className="max-w-md mx-auto space-y-2">
-              <h3 className="text-lg font-semibold text-[#182230]">No matching courses</h3>
+              <h3 className="text-lg font-semibold text-[#182230]">
+                {courses.length === 0 ? 'Your course library is ready' : 'No matching courses'}
+              </h3>
               <p className="text-sm text-[#182230]/70">
-                Try clearing your filter or upload a PDF, Markdown, Text, Word document, or OpenStax link.
+                Upload a PDF, Markdown, Text, or Word document, or import any OpenStax textbook link to build your next course.
               </p>
             </div>
             <button
@@ -160,6 +166,7 @@ export function CourseLibrary({
                   ? Math.round((completedCount / course.totalPages) * 100)
                   : 0;
               const isReady = course.status === 'ready';
+              const isSample = course.id.startsWith('openstax-chemistry-2e');
 
               return (
                 <article
@@ -176,12 +183,24 @@ export function CourseLibrary({
                       />
                     </div>
                     <div className="p-5 space-y-3">
-                      <div className="flex items-center gap-2 text-xs text-[#182230]/60 font-mono tabular-nums">
-                        <span className="uppercase">{course.sourceType}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>{course.totalPages} lessons</span>
-                        <span aria-hidden="true">·</span>
-                        <span>{course.chapters.length} units</span>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 text-xs text-[#182230]/60 font-mono tabular-nums">
+                          {isSample && <span className="text-[#1D4ED8] font-semibold">SAMPLE ·</span>}
+                          <span className="uppercase">{course.sourceType}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>{course.totalPages} lessons</span>
+                          <span aria-hidden="true">·</span>
+                          <span>{course.chapters.length} units</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteCourse(course.id)}
+                          aria-label={`Remove ${course.title}`}
+                          title="Remove from library"
+                          className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[#182230]/45 hover:text-[#182230] hover:bg-[#182230]/6 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" aria-hidden="true" />
+                        </button>
                       </div>
 
                       <h3 className="text-lg font-semibold text-[#182230] leading-snug">

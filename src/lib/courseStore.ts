@@ -1,5 +1,6 @@
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -159,6 +160,25 @@ export async function ensureDefaultCourseInFirestore(
     return await saveCourseBundleToFirestore(uid, defaultBundle, courseId);
   } catch (err) {
     handleFirestoreError(err, OperationType.GET, path);
+  }
+}
+
+export async function deleteCourseFromFirestore(uid: string, courseId: string): Promise<void> {
+  const cleanCourseId = sanitizeDocId(courseId, 'course');
+  const path = `courses/${cleanCourseId}`;
+  try {
+    const lessonsSnap = await getDocs(
+      query(collection(db, 'courses', cleanCourseId, 'lessons'), where('ownerId', '==', uid), limit(100))
+    );
+    const batch = writeBatch(db);
+    for (const d of lessonsSnap.docs) {
+      batch.delete(d.ref);
+    }
+    batch.delete(doc(db, 'courses', cleanCourseId));
+    await batch.commit();
+    await deleteDoc(doc(db, 'users', uid, 'progress', cleanCourseId)).catch(() => {});
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
   }
 }
 

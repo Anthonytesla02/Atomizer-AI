@@ -1,5 +1,16 @@
+import { Capacitor } from '@capacitor/core';
+import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, signInWithPopup, signOut } from 'firebase/auth';
+import {
+  createUserWithEmailAndPassword,
+  getAuth,
+  GoogleAuthProvider,
+  signInWithCredential,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  updateProfile,
+} from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
@@ -73,9 +84,77 @@ export async function testConnection(): Promise<void> {
 void testConnection();
 
 export async function signInWithGoogle() {
+  if (Capacitor.isNativePlatform()) {
+    const result = await FirebaseAuthentication.signInWithGoogle();
+    const idToken = result.credential?.idToken;
+    if (!idToken) {
+      throw new Error('Google Sign-In did not return an ID token.');
+    }
+    const credential = GoogleAuthProvider.credential(idToken);
+    return signInWithCredential(auth, credential);
+  }
   return signInWithPopup(auth, googleProvider);
 }
 
+export async function signUpWithEmail(name: string, email: string, password: string) {
+  const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
+  const cleanName = name.trim();
+  if (cleanName) {
+    await updateProfile(credential.user, { displayName: cleanName });
+  }
+  return credential;
+}
+
+export async function signInWithEmail(email: string, password: string) {
+  return signInWithEmailAndPassword(auth, email.trim(), password);
+}
+
 export async function signOutAccount() {
+  if (Capacitor.isNativePlatform()) {
+    await FirebaseAuthentication.signOut().catch(() => {});
+  }
   return signOut(auth);
+}
+
+export function formatAuthError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err);
+  if (
+    raw.includes('SIGN_IN_CANCELED') ||
+    raw.includes('auth/popup-closed-by-user') ||
+    raw.includes('auth/cancelled-popup-request')
+  ) {
+    return '';
+  }
+  if (raw.includes('CREDENTIAL_NOT_AVAILABLE') || raw.includes('NoCredentialException')) {
+    return 'No Google account credential was returned on this device. Make sure a Google account is signed in on your phone and that this APK SHA-1 & google-services.json are registered in Firebase.';
+  }
+  if (raw.includes('default_web_client_id') || raw.includes('NotFoundException')) {
+    return 'Android Google Sign-In is missing google-services.json in the APK build. Add google-services.json to your repository or Codemagic secrets and rebuild.';
+  }
+  if (raw.includes('Account reauth failed') || raw.includes('[16]')) {
+    return 'Google Sign-In rejected the app signature (SHA-1 mismatch). Add your APK signing SHA-1 to Firebase Console -> Project settings -> Your Android app and rebuild with updated google-services.json.';
+  }
+  if (raw.includes('auth/operation-not-allowed')) {
+    return 'This sign-in method is not enabled yet in Firebase Console -> Authentication -> Sign-in method.';
+  }
+  if (raw.includes('auth/email-already-in-use')) {
+    return 'An account with this email already exists. Switch to Sign In instead.';
+  }
+  if (raw.includes('auth/invalid-email')) {
+    return 'Please enter a valid email address.';
+  }
+  if (raw.includes('auth/weak-password')) {
+    return 'Please choose a password with at least 6 characters.';
+  }
+  if (
+    raw.includes('auth/invalid-credential') ||
+    raw.includes('auth/wrong-password') ||
+    raw.includes('auth/user-not-found')
+  ) {
+    return 'Incorrect email or password. Please check and try again.';
+  }
+  if (raw.includes('auth/unauthorized-domain')) {
+    return 'This domain is not authorized for web popup sign-in. Add it in Firebase Console -> Authentication -> Settings -> Authorized domains.';
+  }
+  return raw;
 }

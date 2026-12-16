@@ -178,7 +178,7 @@ export function LessonReader({
           aria-modal="true"
           aria-label="Course Table of Contents"
         >
-          <div className="w-80 max-w-[85vw] bg-white h-full p-5 overflow-y-auto space-y-4">
+          <div className="w-80 max-w-[85vw] bg-white h-full px-5 pt-[calc(1.25rem+var(--safe-top))] pb-[calc(1.25rem+var(--safe-bottom))] overflow-y-auto space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-semibold text-[#182230]">Table of Contents</h2>
               <button

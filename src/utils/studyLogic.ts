@@ -1,5 +1,8 @@
 import type {
   ActiveQuizQuestion,
+  ChapterOutline,
+  FullCourseBundle,
+  LessonChunk,
   LessonData,
   LessonQuizResult,
   QuizQuestion,
@@ -17,6 +20,14 @@ export function sanitizeDocId(raw: string, fallback = 'item'): string {
   return cleaned || fallback;
 }
 
+export function formatBookSlugTitle(slug: string): string {
+  return slug
+    .split('-')
+    .filter(Boolean)
+    .map((part) => (/^\d+e$/i.test(part) ? part.toLowerCase() : part.charAt(0).toUpperCase() + part.slice(1)))
+    .join(' ');
+}
+
 export interface OpenStaxValidationResult {
   valid: boolean;
   normalizedUrl?: string;
@@ -26,8 +37,7 @@ export interface OpenStaxValidationResult {
 }
 
 /**
- * Validates that a user-submitted link points to an allowed OpenStax HTTPS URL
- * (specifically openstax.org, defaulting/focusing on Chemistry 2e).
+ * Validates that a user-submitted link points to an allowed OpenStax HTTPS URL.
  */
 export function validateOpenStaxUrl(rawUrl: string): OpenStaxValidationResult {
   const trimmed = rawUrl.trim();
@@ -47,17 +57,10 @@ export function validateOpenStaxUrl(rawUrl: string): OpenStaxValidationResult {
   if (host !== 'openstax.org' && host !== 'www.openstax.org') {
     return {
       valid: false,
-      error: 'Link uploads are scoped to openstax.org (such as Chemistry 2e).',
+      error: 'Link imports only support openstax.org textbook or section URLs.',
     };
   }
   const path = parsed.pathname.replace(/\/+$/, '');
-  if (path === '/details/books/chemistry-2e' || path === '/books/chemistry-2e') {
-    return {
-      valid: true,
-      normalizedUrl: 'https://openstax.org/details/books/chemistry-2e',
-      bookSlug: 'chemistry-2e',
-    };
-  }
   const pageMatch = path.match(/^\/books\/([a-z0-9-]+)\/pages\/([a-z0-9-]+)$/i);
   if (pageMatch) {
     return {
@@ -67,17 +70,17 @@ export function validateOpenStaxUrl(rawUrl: string): OpenStaxValidationResult {
       sectionSlug: pageMatch[2],
     };
   }
-  const detailsMatch = path.match(/^\/details\/books\/([a-z0-9-]+)$/i);
-  if (detailsMatch) {
+  const bookOrDetailsMatch = path.match(/^\/(?:details\/)?books\/([a-z0-9-]+)$/i);
+  if (bookOrDetailsMatch) {
     return {
       valid: true,
-      normalizedUrl: `https://openstax.org/details/books/${detailsMatch[1]}`,
-      bookSlug: detailsMatch[1],
+      normalizedUrl: `https://openstax.org/details/books/${bookOrDetailsMatch[1]}`,
+      bookSlug: bookOrDetailsMatch[1],
     };
   }
   return {
     valid: false,
-    error: 'Please provide an OpenStax book details or section page URL (e.g. https://openstax.org/details/books/chemistry-2e).',
+    error: 'Please provide an OpenStax book URL (e.g. https://openstax.org/details/books/biology-2e) or section page URL.',
   };
 }
 
@@ -284,4 +287,126 @@ export function splitTextIntoTocSections(
     return [{ title: fallbackTitle, chapterTitle: fallbackTitle, content: normalized.slice(0, maxCharsPerSection) }];
   }
   return sections;
+}
+
+/**
+ * Builds a complete, Firestore-compliant FullCourseBundle locally from Markdown or plain text
+ * when running in an offline or standalone mobile APK without a connected processing backend.
+ */
+export function buildLocalTextCourseBundle(params: {
+  courseTitle: string;
+  rawText: string;
+  fileName: string;
+  sourceType: 'md' | 'txt';
+  ownerId: string;
+}): FullCourseBundle {
+  const cleanTitle = params.courseTitle.trim() || params.fileName.replace(/\.[^.]+$/, '') || 'My Course';
+  const sections = splitTextIntoTocSections(params.rawText, cleanTitle, 4200).slice(0, 15);
+  if (sections.length === 0) {
+    throw new Error('No readable text content was found in this document.');
+  }
+
+  const courseId = sanitizeDocId(
+    `${cleanTitle}-${Date.now().toString(36).slice(-5)}`,
+    'uploaded-course'
+  );
+
+  const lessons: LessonData[] = sections.map((sec, idx) => {
+    const paragraphs = sec.content
+      .split(/\n{2,}/)
+      .map((p) => p.replace(/\s+/g, ' ').trim())
+      .filter((p) => p.length > 10);
+
+    const sentences = sec.content
+      .replace(/\n+/g, ' ')
+      .split(/(?<=[.!?])\s+/)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 20 && s.length <= 240);
+
+    const chunks: LessonChunk[] = [];
+    const groupSize = Math.max(1, Math.ceil(paragraphs.length / 3));
+    for (let g = 0; g < Math.min(3, paragraphs.length || 1); g++) {
+      const slice = paragraphs.slice(g * groupSize, (g + 1) * groupSize);
+      const body = slice.join(' ') || sec.content.slice(0, 600);
+      const localSentences = body
+        .split(/(?<=[.!?])\s+/)
+        .map((s) => s.trim())
+        .filter((s) => s.length > 15);
+      const formulaLine = slice.find((line) => /[=×÷∑Δ∫]|->/.test(line) && line.length <= 140);
+
+      chunks.push({
+        id: `${sanitizeDocId(sec.title, `lesson-${idx + 1}`)}-chunk-${g + 1}`,
+        heading: g === 0 ? `Core Idea: ${sec.title}` : `${sec.title} · Part ${g + 1}`,
+        simpleExplanation: localSentences.slice(0, 3).join(' ') || body.slice(0, 380),
+        coreDetails: localSentences.slice(1, 5).map((s) => s.slice(0, 200)),
+        ...(formulaLine ? { formulaText: formulaLine } : {}),
+        captures: [],
+      });
+    }
+
+    const otherTitles = sections
+      .map((s) => s.title)
+      .filter((t) => t !== sec.title);
+
+    const poolSource = sentences.length > 0 ? sentences : [sec.content.slice(0, 180)];
+    const quizPool: QuizQuestion[] = Array.from({ length: Math.min(5, Math.max(3, poolSource.length)) }, (_, qIdx) => {
+      const targetSentence = poolSource[qIdx % poolSource.length];
+      const distractors = [
+        otherTitles[0]
+          ? `It primarily describes concepts covered later under "${otherTitles[0]}".`
+          : 'It states that this topic has no measurable relationship or core rule.',
+        'It reverses the main cause-and-effect rule presented in this section.',
+        'It replaces the lesson definition with an unrelated administrative note.',
+      ];
+      return {
+        id: `${sanitizeDocId(sec.title, `lesson-${idx + 1}`)}-q-${qIdx + 1}`,
+        question: `Which statement accurately reflects "${sec.title}"?`,
+        options: [targetSentence, ...distractors],
+        correctIndex: 0,
+        explanation: `From "${sec.title}": ${targetSentence}`,
+      };
+    });
+
+    const lessonId = `${String(idx + 1).padStart(2, '0')}-${sanitizeDocId(sec.title, `lesson-${idx + 1}`)}`;
+    return {
+      id: lessonId,
+      order: idx,
+      chapterTitle: sec.chapterTitle,
+      title: sec.title,
+      rawText: sec.content.slice(0, 20000),
+      estimatedMinutes: Math.max(3, Math.min(15, Math.ceil(sec.content.length / 800))),
+      learningObjectives: sentences.slice(0, 3).map((s) => s.slice(0, 140)),
+      chunks,
+      quizPool,
+    };
+  });
+
+  const chapterMap = new Map<string, string[]>();
+  for (const l of lessons) {
+    const ids = chapterMap.get(l.chapterTitle) || [];
+    ids.push(l.id);
+    chapterMap.set(l.chapterTitle, ids);
+  }
+  const chapters: ChapterOutline[] = Array.from(chapterMap.entries()).map(([title, lessonIds], idx) => ({
+    id: `chapter-${idx + 1}`,
+    title,
+    lessonIds,
+  }));
+
+  return {
+    course: {
+      id: courseId,
+      ownerId: params.ownerId,
+      title: cleanTitle,
+      subtitle: `${lessons.length} bite-sized lessons structured from ${params.fileName}`,
+      sourceType: params.sourceType,
+      coverImage: '/src/assets/images/upload_portal_visual_1797359818672.jpg',
+      status: 'ready',
+      totalPages: lessons.length,
+      processedPages: lessons.length,
+      chapters,
+      createdAt: new Date().toISOString(),
+    },
+    lessons,
+  };
 }

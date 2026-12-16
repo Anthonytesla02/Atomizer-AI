@@ -12,9 +12,9 @@ workflows:
       - name: Install dependencies
         script: |
           if [ -f package-lock.json ]; then
-            npm ci
+            npm ci --legacy-peer-deps
           else
-            npm install
+            npm install --legacy-peer-deps
           fi
       - name: Build web bundle
         script: |
@@ -28,6 +28,11 @@ workflows:
       - name: Build Android APK
         script: |
           cd android
+          if [ -n "$ANDROID_SDK_ROOT" ]; then
+            echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
+          elif [ -n "$ANDROID_HOME" ]; then
+            echo "sdk.dir=$ANDROID_HOME" > local.properties
+          fi
           chmod +x gradlew
           ./gradlew assembleDebug
     artifacts:

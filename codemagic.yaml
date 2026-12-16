@@ -67,19 +67,20 @@ workflows:
               const fs = require("fs");
               let g = fs.readFileSync("app/build.gradle", "utf8");
               if (!g.includes("signingConfigs")) {
-                const cfg = `
-    signingConfigs {
-        atomize {
-            storeFile file("atomize-signing.keystore")
-            storePassword System.getenv("CM_KEYSTORE_PASSWORD") ?: System.getenv("ANDROID_KEYSTORE_PASSWORD")
-            keyAlias System.getenv("CM_KEY_ALIAS") ?: System.getenv("ANDROID_KEY_ALIAS")
-            keyPassword System.getenv("CM_KEY_PASSWORD") ?: System.getenv("ANDROID_KEY_PASSWORD")
-        }
-    }
-    buildTypes {
-        debug {
-            signingConfig signingConfigs.atomize
-        }`;
+                const cfg = [
+                  "    signingConfigs {",
+                  "        atomize {",
+                  "            storeFile file(\"atomize-signing.keystore\")",
+                  "            storePassword System.getenv(\"CM_KEYSTORE_PASSWORD\") ?: System.getenv(\"ANDROID_KEYSTORE_PASSWORD\")",
+                  "            keyAlias System.getenv(\"CM_KEY_ALIAS\") ?: System.getenv(\"ANDROID_KEY_ALIAS\")",
+                  "            keyPassword System.getenv(\"CM_KEY_PASSWORD\") ?: System.getenv(\"ANDROID_KEY_PASSWORD\")",
+                  "        }",
+                  "    }",
+                  "    buildTypes {",
+                  "        debug {",
+                  "            signingConfig signingConfigs.atomize",
+                  "        }",
+                ].join("\n");
                 g = g.replace("    buildTypes {", cfg);
                 fs.writeFileSync("app/build.gradle", g);
               }

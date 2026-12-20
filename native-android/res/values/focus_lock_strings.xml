@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="focus_lock_service_label">Atomize Daily Focus Lock</string>
+    <string name="focus_lock_accessibility_description">Blocks distracting social media apps and social websites each day until you complete your current Atomize lesson and pass its topic test with 70% or higher. Data stays on your device.</string>
+</resources>

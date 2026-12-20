@@ -46,6 +46,9 @@ workflows:
             cp google-services.json android/app/google-services.json
           fi
           npx cap sync android
+      - name: Inject Daily Focus Lock native blocker
+        script: |
+          node scripts/inject-android-blocker.mjs
       - name: Build Android APK
         script: |
           cd android

@@ -5,14 +5,16 @@
 
 import { Capacitor, SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { BarChart3, BookOpen, LogIn, LogOut, PlusSquare, User as UserIcon, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { BarChart3, BookOpen, LogIn, LogOut, PlusSquare, Shield, User as UserIcon, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import defaultCourseRaw from './data/chemistry2e.json';
 import { AnalyticsView } from './components/AnalyticsView';
 import { AuthModal } from './components/AuthModal';
+import { BounceScreenModal } from './components/BounceScreenModal';
 import { CourseLibrary } from './components/CourseLibrary';
 import { CoursePortal } from './components/CoursePortal';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { FocusLockView } from './components/FocusLockView';
 import { LessonReader } from './components/LessonReader';
 import { TopicQuizModal } from './components/TopicQuizModal';
 import {
@@ -33,6 +35,27 @@ import {
   signOutAccount,
 } from './lib/firebase';
 import {
+  clearNativePendingBounce,
+  fetchNativeBypassLogs,
+  fetchNativeFocusStatus,
+  loadFocusLockState,
+  openNativeAccessibilitySettings,
+  openNativeOverlaySettings,
+  requestNativeBatteryExemption,
+  saveFocusLockState,
+  syncFocusLockToNative,
+  triggerNativeBouncePreview,
+} from './lib/focusLockBridge';
+import {
+  applyDailyStudyUnlock,
+  type BlockedAppEntry,
+  computeFocusLockStatus,
+  createDefaultFocusLockState,
+  type FocusLockNativeStatus,
+  type FocusLockState,
+  pickNextBounceMessage,
+} from './utils/focusLock';
+import {
   computeLearningMetrics,
   INACTIVITY_TIMEOUT_DAYS,
   isSessionExpired,
@@ -51,7 +74,7 @@ const GUEST_STORAGE_KEY = 'atomize_guest_state_v1';
 const SAMPLE_DISMISSED_KEY = 'atomize_sample_dismissed_v1';
 const ATTEMPT_HISTORY_KEY_PREFIX = 'atomize_study_events_v1_';
 
-type ActiveView = 'library' | 'portal' | 'reader' | 'analytics';
+type ActiveView = 'library' | 'portal' | 'focus' | 'analytics' | 'reader';
 
 function loadAttemptHistory(scopeId: string): StudyAttemptEvent[] {
   try {
@@ -125,6 +148,24 @@ function StudyApp() {
   const [activeLessonIndex, setActiveLessonIndex] = useState(0);
   const [quizLesson, setQuizLesson] = useState<LessonData | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [focusLockState, setFocusLockState] = useState<FocusLockState>(() =>
+    loadFocusLockState('guest')
+  );
+  const [nativeFocusStatus, setNativeFocusStatus] = useState<FocusLockNativeStatus>({
+    isNativeAndroid: false,
+    accessibilityEnabled: false,
+    batteryOptimizationIgnored: false,
+    overlayAllowed: false,
+    installedPackages: [],
+    pendingBounceApp: null,
+    pendingBounceSource: null,
+  });
+  const [bouncePreview, setBouncePreview] = useState<{
+    appLabel: string;
+    source: 'app' | 'browser' | 'adult';
+    message: string;
+  } | null>(null);
+  const [clockTick, setClockTick] = useState(() => Date.now());
   const lastActivityWriteRef = useRef<number>(0);
 
   useEffect(() => {
@@ -157,7 +198,9 @@ function StudyApp() {
 
       setUser(nextUser);
       setAuthReady(true);
-      setAttemptHistory(loadAttemptHistory(nextUser?.uid || 'guest'));
+      const scopeId = nextUser?.uid || 'guest';
+      setAttemptHistory(loadAttemptHistory(scopeId));
+      setFocusLockState(loadFocusLockState(scopeId));
 
       if (nextUser) {
         setLoadingCourses(true);
@@ -252,7 +295,7 @@ function StudyApp() {
     };
   }, [user]);
 
-  // Support ?autostart=1 to open the first lesson directly
+  // Support ?autostart=1 and ?bounce=<app> query links
   useEffect(() => {
     if (!authReady || loadingCourses) return;
     const params = new URLSearchParams(window.location.search);
@@ -260,8 +303,37 @@ function StudyApp() {
       setActiveCourseId(courses[0].id);
       setActiveLessonIndex(0);
       setView('reader');
+      return;
+    }
+    const bounceParam = params.get('bounce');
+    if (bounceParam) {
+      const cleanLabel = bounceParam.trim().slice(0, 40) || 'Instagram';
+      const srcParam = params.get('source');
+      const source: 'app' | 'browser' | 'adult' =
+        srcParam === 'adult' ? 'adult' : srcParam === 'browser' ? 'browser' : 'app';
+      const picked = pickNextBounceMessage({
+        appLabel: cleanLabel,
+        source,
+        lastIndex: focusLockState.lastBounceMessageIndex,
+      });
+      setBouncePreview({ appLabel: cleanLabel, source, message: picked.message });
     }
   }, [authReady, loadingCourses, courses]);
+
+  // Refresh clock every minute so midnight auto-relock updates live
+  useEffect(() => {
+    const interval = window.setInterval(() => setClockTick(Date.now()), 60_000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        setClockTick(Date.now());
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, []);
 
   const metrics = useMemo(
     () =>
@@ -304,6 +376,107 @@ function StudyApp() {
       }
     );
   }, [activeCourse, activeLessons, progressMap]);
+
+  const nextRequiredLessonTitle = useMemo(() => {
+    if (activeLessons.length === 0) return activeCourse?.title || 'Your first lesson';
+    const nextUncompleted = activeLessons.find(
+      (l) => !activeProgress.completedLessonIds.includes(l.id)
+    );
+    return nextUncompleted?.title || activeLessons[0].title;
+  }, [activeLessons, activeProgress.completedLessonIds, activeCourse]);
+
+  const focusLockStatus = useMemo(
+    () => computeFocusLockStatus(focusLockState, new Date(clockTick)),
+    [focusLockState, clockTick]
+  );
+
+  const refreshNativeFocus = useCallback(async () => {
+    const status = await fetchNativeFocusStatus();
+    setNativeFocusStatus(status);
+    if (status.isNativeAndroid) {
+      const nativeLogs = await fetchNativeBypassLogs();
+      if (nativeLogs.length > 0) {
+        const scopeId = user?.uid || 'guest';
+        setFocusLockState((prev) => {
+          const seen = new Set(prev.bypassEvents.map((e) => e.id));
+          const merged = [...nativeLogs.filter((e) => !seen.has(e.id)), ...prev.bypassEvents].slice(0, 100);
+          if (merged.length === prev.bypassEvents.length) return prev;
+          const next = { ...prev, bypassEvents: merged };
+          saveFocusLockState(scopeId, next);
+          return next;
+        });
+      }
+      if (status.pendingBounceApp && activeCourse) {
+        await clearNativePendingBounce();
+        setView('reader');
+      }
+    }
+  }, [user?.uid, activeCourse]);
+
+  // Keep native Android blocker synced whenever state or next lesson changes
+  useEffect(() => {
+    if (!authReady) return;
+    void syncFocusLockToNative(focusLockState, nextRequiredLessonTitle);
+  }, [authReady, focusLockState, nextRequiredLessonTitle]);
+
+  useEffect(() => {
+    if (!authReady) return;
+    void refreshNativeFocus();
+    const onResume = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshNativeFocus();
+      }
+    };
+    document.addEventListener('visibilitychange', onResume);
+    return () => document.removeEventListener('visibilitychange', onResume);
+  }, [authReady, refreshNativeFocus]);
+
+  function updateFocusLockState(updater: (prev: FocusLockState) => FocusLockState) {
+    const scopeId = user?.uid || 'guest';
+    setFocusLockState((prev) => {
+      const next = updater(prev);
+      saveFocusLockState(scopeId, next);
+      return next;
+    });
+  }
+
+  function handleSimulateBounce(
+    appLabel: string,
+    source: 'app' | 'browser' | 'adult',
+    target: string
+  ) {
+    const nowIso = new Date().toISOString();
+    const picked = pickNextBounceMessage({
+      appLabel,
+      source,
+      lastIndex: focusLockState.lastBounceMessageIndex,
+    });
+    updateFocusLockState((prev) => ({
+      ...prev,
+      lastBounceMessageIndex: picked.nextIndex,
+      bypassEvents: [
+        {
+          id: `evt-${Date.now().toString(36)}`,
+          appLabel,
+          target,
+          source,
+          timestamp: nowIso,
+        },
+        ...prev.bypassEvents,
+      ].slice(0, 100),
+    }));
+    setClockTick(Date.now());
+    setBouncePreview({ appLabel, source, message: picked.message });
+  }
+
+  function handleGoStudyCurrentLesson() {
+    setBouncePreview(null);
+    if (activeCourse) {
+      void handleSelectCourse(activeCourse.id);
+    } else {
+      setView('library');
+    }
+  }
 
   async function handleSelectCourse(courseId: string) {
     setActiveCourseId(courseId);
@@ -465,6 +638,22 @@ function StudyApp() {
       saveGuestState(extraGuestCourses, nextMap);
     }
 
+    if (result.passed && result.percentage >= 70) {
+      const scopeId = user?.uid || 'guest';
+      setFocusLockState((prev) => {
+        const next = applyDailyStudyUnlock(prev, {
+          lessonTitle: quizLesson.title,
+          scorePct: result.percentage,
+          passed: true,
+          completedAt: result.completedAt,
+        });
+        saveFocusLockState(scopeId, next);
+        void syncFocusLockToNative(next, nextRequiredLessonTitle);
+        return next;
+      });
+      setClockTick(Date.now());
+    }
+
     if (moveNext) {
       setQuizLesson(null);
       if (nextIdx < activeLessons.length) {
@@ -507,6 +696,15 @@ function StudyApp() {
               }`}
             >
               Add Course
+            </button>
+            <button
+              type="button"
+              onClick={() => setView('focus')}
+              className={`py-1 hover:text-[#182230] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                view === 'focus' ? 'text-[#182230] underline underline-offset-8 decoration-2 decoration-[#1D4ED8]' : ''
+              }`}
+            >
+              Focus Lock
             </button>
             <button
               type="button"
@@ -601,6 +799,52 @@ function StudyApp() {
           />
         )}
 
+        {view === 'focus' && (
+          <FocusLockView
+            state={focusLockState}
+            status={focusLockStatus}
+            nativeStatus={nativeFocusStatus}
+            nextLessonTitle={nextRequiredLessonTitle}
+            activeCourseTitle={activeCourse?.title}
+            onUpdateState={updateFocusLockState}
+            onAddCustomApp={(entry: BlockedAppEntry) =>
+              updateFocusLockState((prev) => ({
+                ...prev,
+                apps: [entry, ...prev.apps],
+              }))
+            }
+            onRemoveCustomApp={(appId: string) =>
+              updateFocusLockState((prev) => ({
+                ...prev,
+                apps: prev.apps.filter((a) => a.id !== appId),
+              }))
+            }
+            onResetDefaults={() => {
+              updateFocusLockState((prev) => {
+                const fresh = createDefaultFocusLockState();
+                return {
+                  ...fresh,
+                  unlockedDateKey: prev.unlockedDateKey,
+                  lastPassedAt: prev.lastPassedAt,
+                  lastPassedLessonTitle: prev.lastPassedLessonTitle,
+                  lastPassedScorePct: prev.lastPassedScorePct,
+                  unlockedDayKeys: prev.unlockedDayKeys,
+                  bypassEvents: prev.bypassEvents,
+                };
+              });
+            }}
+            onGoStudy={handleGoStudyCurrentLesson}
+            onSimulateBounce={handleSimulateBounce}
+            onOpenAccessibility={() => void openNativeAccessibilitySettings()}
+            onOpenOverlay={() => void openNativeOverlaySettings()}
+            onRequestBattery={() => void requestNativeBatteryExemption()}
+            onRefreshNativeStatus={() => void refreshNativeFocus()}
+            onTestNativeBounce={() =>
+              void triggerNativeBouncePreview('Instagram', nextRequiredLessonTitle)
+            }
+          />
+        )}
+
         {view === 'analytics' && (
           <AnalyticsView
             metrics={metrics}
@@ -639,11 +883,11 @@ function StudyApp() {
         aria-label="Mobile navigation"
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#F7F8FA] border-t border-[#182230]/10 pb-[var(--safe-bottom)]"
       >
-        <div className="h-14 grid grid-cols-4 items-center">
+        <div className="h-14 grid grid-cols-5 items-center">
           <button
             type="button"
             onClick={() => setView('library')}
-            className={`h-full flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium cursor-pointer ${
+            className={`h-full flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer ${
               view === 'library' ? 'text-[#1D4ED8]' : 'text-[#182230]/65'
             }`}
           >
@@ -654,18 +898,29 @@ function StudyApp() {
           <button
             type="button"
             onClick={() => setView('portal')}
-            className={`h-full flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium cursor-pointer ${
+            className={`h-full flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer ${
               view === 'portal' ? 'text-[#1D4ED8]' : 'text-[#182230]/65'
             }`}
           >
             <PlusSquare className="w-5 h-5" aria-hidden="true" />
-            <span>Add Course</span>
+            <span>Add</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setView('focus')}
+            className={`h-full flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer ${
+              view === 'focus' ? 'text-[#1D4ED8]' : 'text-[#182230]/65'
+            }`}
+          >
+            <Shield className="w-5 h-5" aria-hidden="true" />
+            <span>Focus</span>
           </button>
 
           <button
             type="button"
             onClick={() => setView('analytics')}
-            className={`h-full flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium cursor-pointer ${
+            className={`h-full flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer ${
               view === 'analytics' ? 'text-[#1D4ED8]' : 'text-[#182230]/65'
             }`}
           >
@@ -682,7 +937,7 @@ function StudyApp() {
                 setView('portal');
               }
             }}
-            className={`h-full flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium cursor-pointer ${
+            className={`h-full flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer ${
               view === 'reader' ? 'text-[#1D4ED8]' : 'text-[#182230]/65'
             }`}
           >
@@ -691,6 +946,25 @@ function StudyApp() {
           </button>
         </div>
       </nav>
+
+      {/* Full-Screen Bounce Page Modal */}
+      {bouncePreview && (
+        <BounceScreenModal
+          appLabel={bouncePreview.appLabel}
+          source={bouncePreview.source}
+          motivationMessage={bouncePreview.message}
+          nextLessonTitle={nextRequiredLessonTitle}
+          courseTitle={activeCourse?.title}
+          resetCountdownLabel={focusLockStatus.resetCountdownLabel}
+          isUnlockedToday={focusLockStatus.isUnlockedToday}
+          onGoStudy={handleGoStudyCurrentLesson}
+          onOpenFocusSettings={() => {
+            setBouncePreview(null);
+            setView('focus');
+          }}
+          onDismiss={() => setBouncePreview(null)}
+        />
+      )}
 
       {/* Randomized Topic Mastery Quiz Modal */}
       {quizLesson && (

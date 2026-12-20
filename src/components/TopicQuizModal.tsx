@@ -173,6 +173,12 @@ export function TopicQuizModal({
                   {gradeReport.score} of {gradeReport.total} correct ({QUIZ_PASS_THRESHOLD}% required)
                 </span>
               </div>
+
+              {gradeReport.passed && (
+                <p className="text-xs font-medium text-[#182230]/75 pt-1 border-t border-[#182230]/10">
+                  Daily Focus Lock automatically unlocked for the rest of today. Blocked apps re-lock at midnight.
+                </p>
+              )}
             </div>
 
             <div className="space-y-3">

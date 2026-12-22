@@ -19,6 +19,13 @@ import type {
   FullCourseBundle,
   LessonData,
 } from '../types/course';
+import {
+  type CloudAppStatePayload,
+  MAX_DISMISSED_DEFAULTS,
+  sanitizeAttemptHistory,
+} from '../utils/cloudSync';
+import { mergeStoredFocusLockState } from '../utils/focusLock';
+import type { SavedStudySession } from '../utils/sessionPersistence';
 import { sanitizeDocId } from '../utils/studyLogic';
 
 export async function syncUserProfile(user: User): Promise<void> {
@@ -383,6 +390,78 @@ export async function saveUserProgressToFirestore(
       ...(progress.exercisePositions ? { exercisePositions: progress.exercisePositions } : {}),
       ...(progress.quizDrafts ? { quizDrafts: progress.quizDrafts } : {}),
       currentLessonId: progress.currentLessonId,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function fetchUserAppState(uid: string): Promise<CloudAppStatePayload | null> {
+  const path = `users/${uid}/settings/appState`;
+  try {
+    const snap = await getDoc(doc(db, 'users', uid, 'settings', 'appState'));
+    if (!snap.exists()) return null;
+    const data = snap.data() as Record<string, unknown>;
+    const rawUpdatedAt = data.updatedAt as { toDate?: () => Date } | string | undefined;
+    const updatedAt =
+      typeof (rawUpdatedAt as { toDate?: () => Date })?.toDate === 'function'
+        ? (rawUpdatedAt as { toDate: () => Date }).toDate().toISOString()
+        : typeof rawUpdatedAt === 'string'
+          ? rawUpdatedAt
+          : undefined;
+    return {
+      schemaVersion: typeof data.schemaVersion === 'number' ? data.schemaVersion : 1,
+      attemptHistory: sanitizeAttemptHistory(data.attemptHistory),
+      focusLockState: mergeStoredFocusLockState(data.focusLockState),
+      lastSession:
+        data.lastSession && typeof data.lastSession === 'object'
+          ? (data.lastSession as SavedStudySession)
+          : null,
+      dismissedDefaultCourseIds: Array.isArray(data.dismissedDefaultCourseIds)
+        ? data.dismissedDefaultCourseIds
+            .filter((id): id is string => typeof id === 'string')
+            .slice(0, MAX_DISMISSED_DEFAULTS)
+        : [],
+      updatedAt,
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path);
+  }
+}
+
+export async function saveUserAppState(
+  uid: string,
+  payload: CloudAppStatePayload
+): Promise<void> {
+  const path = `users/${uid}/settings/appState`;
+  try {
+    const safeAttempts = sanitizeAttemptHistory(payload.attemptHistory);
+    const safeFocus = mergeStoredFocusLockState(payload.focusLockState);
+    const safeDismissed = Array.from(new Set(payload.dismissedDefaultCourseIds || []))
+      .filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 128)
+      .slice(0, MAX_DISMISSED_DEFAULTS);
+
+    const safeSession = payload.lastSession
+      ? {
+          view: payload.lastSession.view,
+          courseId: String(payload.lastSession.courseId || '').slice(0, 128),
+          lessonId: String(payload.lastSession.lessonId || '').slice(0, 128),
+          lessonIndex: Math.max(0, Math.floor(Number(payload.lastSession.lessonIndex) || 0)),
+          activeQuizLessonId: payload.lastSession.activeQuizLessonId
+            ? String(payload.lastSession.activeQuizLessonId).slice(0, 128)
+            : null,
+          updatedAt: String(payload.lastSession.updatedAt || new Date().toISOString()),
+        }
+      : null;
+
+    await setDoc(doc(db, 'users', uid, 'settings', 'appState'), {
+      ownerId: uid,
+      schemaVersion: 1,
+      attemptHistory: safeAttempts,
+      focusLockState: safeFocus,
+      lastSession: safeSession,
+      dismissedDefaultCourseIds: safeDismissed,
       updatedAt: serverTimestamp(),
     });
   } catch (err) {

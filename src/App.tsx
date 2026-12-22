@@ -5,13 +5,14 @@
 
 import { Capacitor, SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { BarChart3, BookOpen, LogIn, LogOut, PlusSquare, Shield, User as UserIcon, X } from 'lucide-react';
+import { BarChart3, BookOpen, Cloud, LogIn, PlusSquare, Shield, User as UserIcon, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import defaultCourseRaw from './data/chemistry2e.json';
 import physicsCourseRaw from './data/collegePhysics2e.json';
 import { AnalyticsView } from './components/AnalyticsView';
 import { AuthModal } from './components/AuthModal';
 import { BounceScreenModal } from './components/BounceScreenModal';
+import { CloudSyncCard, type CloudSyncState } from './components/CloudSyncCard';
 import { CourseLibrary } from './components/CourseLibrary';
 import { CoursePortal } from './components/CoursePortal';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -22,9 +23,11 @@ import {
   deleteCourseFromFirestore,
   ensureDefaultCourseInFirestore,
   fetchCourseLessonsFromFirestore,
+  fetchUserAppState,
   fetchUserCoursesFromFirestore,
   fetchUserProgressMap,
   saveCourseBundleToFirestore,
+  saveUserAppState,
   saveUserProgressToFirestore,
   syncUserProfile,
   upgradeDefaultCourseIfNeeded,
@@ -60,11 +63,19 @@ import {
   selectDailyStudyTarget,
 } from './utils/focusLock';
 import {
+  buildBackupEnvelope,
+  mergeAttemptHistory,
+  mergeFocusLockStates,
+  mergeProgressMaps,
+  parseAndValidateBackupEnvelope,
+} from './utils/cloudSync';
+import {
   clearCourseSessionArtifacts,
   loadSavedQuizAttempt,
   loadSavedStudySession,
   pickNewerQuizAttempt,
   resolveRestoredLessonIndex,
+  type SavedStudySession,
   saveSavedStudySession,
 } from './utils/sessionPersistence';
 import {
@@ -118,6 +129,14 @@ function addDismissedDefaultId(courseId: string) {
     const dismissed = loadDismissedDefaultIds();
     dismissed.add(courseId);
     localStorage.setItem(DISMISSED_SAMPLES_KEY, JSON.stringify(Array.from(dismissed)));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function saveDismissedDefaultIds(ids: string[]) {
+  try {
+    localStorage.setItem(DISMISSED_SAMPLES_KEY, JSON.stringify(Array.from(new Set(ids))));
   } catch {
     // ignore storage errors
   }
@@ -220,6 +239,13 @@ function StudyApp() {
   const [activeLessonIndex, setActiveLessonIndex] = useState(0);
   const [quizLesson, setQuizLesson] = useState<LessonData | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [accountModalOpen, setAccountModalOpen] = useState(false);
+  const [dismissedDefaultIds, setDismissedDefaultIds] = useState<string[]>(() =>
+    Array.from(loadDismissedDefaultIds())
+  );
+  const [syncState, setSyncState] = useState<CloudSyncState>('guest');
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
   const [focusLockState, setFocusLockState] = useState<FocusLockState>(() =>
     loadFocusLockState('guest')
   );
@@ -244,6 +270,20 @@ function StudyApp() {
   const progressMapRef = useRef<Record<string, CourseProgress>>({});
   const userRef = useRef<User | null>(null);
   const extraGuestCoursesRef = useRef<FullCourseBundle[]>([]);
+  const lastSavedSessionRef = useRef<SavedStudySession | null>(null);
+  const lastSyncedFingerprintRef = useRef<string>('');
+  const syncTimerRef = useRef<number | null>(null);
+  const latestAppStateRef = useRef<{
+    attemptHistory: StudyAttemptEvent[];
+    focusLockState: FocusLockState;
+    lastSession: SavedStudySession | null;
+    dismissedDefaultIds: string[];
+  }>({
+    attemptHistory: [],
+    focusLockState: createDefaultFocusLockState(),
+    lastSession: null,
+    dismissedDefaultIds: [],
+  });
 
   useEffect(() => {
     progressMapRef.current = progressMap;
@@ -297,19 +337,74 @@ function StudyApp() {
 
       if (nextUser) {
         setLoadingCourses(true);
+        setSyncState(navigator.onLine ? 'syncing' : 'offline');
+        setSyncError(null);
         try {
           await syncUserProfile(nextUser);
-          const [cloudCourses, cloudProgress] = await Promise.all([
+          const [cloudCourses, cloudProgress, cloudAppState] = await Promise.all([
             fetchUserCoursesFromFirestore(nextUser.uid),
             fetchUserProgressMap(nextUser.uid),
+            fetchUserAppState(nextUser.uid).catch(() => null),
           ]);
 
+          // Merge any local/guest study history, Focus Lock state, and dismissed defaults
+          const localDismissed = Array.from(loadDismissedDefaultIds());
+          const mergedDismissed = Array.from(
+            new Set([...localDismissed, ...(cloudAppState?.dismissedDefaultCourseIds || [])])
+          ).slice(0, 20);
+          saveDismissedDefaultIds(mergedDismissed);
+          setDismissedDefaultIds(mergedDismissed);
+          const dismissedSet = new Set(mergedDismissed);
+
+          const guestAttempts = loadAttemptHistory('guest');
+          const scopedAttempts = loadAttemptHistory(nextUser.uid);
+          const mergedAttempts = mergeAttemptHistory(
+            [...scopedAttempts, ...guestAttempts],
+            cloudAppState?.attemptHistory || []
+          );
+          saveAttemptHistory(nextUser.uid, mergedAttempts);
+          setAttemptHistory(mergedAttempts);
+          if (guestAttempts.length > 0) {
+            saveAttemptHistory('guest', []);
+          }
+
+          const localFocus = loadFocusLockState(nextUser.uid);
+          const guestFocus = loadFocusLockState('guest');
+          const localHasFocusData =
+            localFocus.unlockedDayKeys.length > 0 ||
+            localFocus.bypassEvents.length > 0 ||
+            Boolean(localFocus.lastPassedAt);
+          const candidateLocalFocus = localHasFocusData ? localFocus : guestFocus;
+          const mergedFocus = mergeFocusLockStates(
+            candidateLocalFocus,
+            cloudAppState?.focusLockState
+          );
+          saveFocusLockState(nextUser.uid, mergedFocus);
+          setFocusLockState(mergedFocus);
+
           let finalCourses = [...cloudCourses];
-          const dismissed = loadDismissedDefaultIds();
           const newLessons: Record<string, LessonData[]> = {};
 
+          // Automatically migrate any guest-uploaded custom courses into the cloud account
+          const guest = loadGuestState();
+          const remainingGuestCourses: FullCourseBundle[] = [];
+          for (const gBundle of guest.extraCourses) {
+            const existsInCloud = finalCourses.some(
+              (c) => c.id === gBundle.course.id || c.title.toLowerCase() === gBundle.course.title.toLowerCase()
+            );
+            if (!existsInCloud) {
+              try {
+                const uploaded = await saveCourseBundleToFirestore(nextUser.uid, gBundle);
+                finalCourses = [uploaded, ...finalCourses];
+                newLessons[uploaded.id] = gBundle.lessons;
+              } catch {
+                remainingGuestCourses.push(gBundle);
+              }
+            }
+          }
+
           for (const bundle of DEFAULT_BUNDLES) {
-            if (dismissed.has(bundle.course.id)) continue;
+            if (dismissedSet.has(bundle.course.id)) continue;
             const existingMatch = finalCourses.find(
               (c) => c.id === bundle.course.id || c.id.startsWith(`${bundle.course.id}-`)
             );
@@ -328,19 +423,44 @@ function StudyApp() {
             }
           }
 
+          // Merge any guest course progress into the user's cloud progress
+          const mergedProgress = mergeProgressMaps(guest.progressMap, cloudProgress);
+          for (const [cid, prog] of Object.entries(mergedProgress)) {
+            const cloudEntry = cloudProgress[cid];
+            const changed =
+              !cloudEntry ||
+              prog.completedLessonIds.length > cloudEntry.completedLessonIds.length ||
+              Object.keys(prog.quizResults).length > Object.keys(cloudEntry.quizResults).length ||
+              Object.keys(prog.exerciseSubmissions || {}).length >
+                Object.keys(cloudEntry.exerciseSubmissions || {}).length;
+            if (changed && finalCourses.some((c) => c.id === cid)) {
+              await saveUserProgressToFirestore(nextUser.uid, prog).catch(() => {});
+            }
+          }
+          if (remainingGuestCourses.length === 0 && (guest.extraCourses.length > 0 || Object.keys(guest.progressMap).length > 0)) {
+            saveGuestState([], {});
+          }
+
+          // Prefer local session if present, otherwise restore cloud lastSession (fresh reinstall!)
+          const effectiveSession = savedSession || (!isAutostart ? cloudAppState?.lastSession ?? null : null);
+          if (effectiveSession) {
+            lastSavedSessionRef.current = effectiveSession;
+            saveSavedStudySession(nextUser.uid, effectiveSession);
+          }
+
           let restoredCourseId = finalCourses[0]?.id || '';
           let restoredLessonIdx = 0;
           let restoredView: ActiveView = 'library';
           let restoredQuizLesson: LessonData | null = null;
 
-          if (savedSession) {
+          if (effectiveSession) {
             if (
-              savedSession.courseId &&
-              finalCourses.some((c) => c.id === savedSession.courseId)
+              effectiveSession.courseId &&
+              finalCourses.some((c) => c.id === effectiveSession.courseId)
             ) {
-              restoredCourseId = savedSession.courseId;
+              restoredCourseId = effectiveSession.courseId;
             }
-            if (savedSession.view === 'reader' && restoredCourseId) {
+            if (effectiveSession.view === 'reader' && restoredCourseId) {
               restoredView = 'reader';
               let targetLessons = newLessons[restoredCourseId] || lessonsByCourse[restoredCourseId];
               if (!targetLessons) {
@@ -351,16 +471,16 @@ function StudyApp() {
                 targetLessons = mergeBundledExercises(restoredCourseId, targetLessons);
                 newLessons[restoredCourseId] = targetLessons;
               }
-              const prog = cloudProgress[restoredCourseId];
+              const prog = mergedProgress[restoredCourseId];
               restoredLessonIdx = resolveRestoredLessonIndex({
-                savedLessonId: savedSession.lessonId || prog?.currentLessonId,
-                savedLessonIndex: savedSession.lessonIndex,
+                savedLessonId: effectiveSession.lessonId || prog?.currentLessonId,
+                savedLessonIndex: effectiveSession.lessonIndex,
                 lessons: targetLessons,
                 completedLessonIds: prog?.completedLessonIds || [],
               });
-              if (savedSession.activeQuizLessonId) {
+              if (effectiveSession.activeQuizLessonId) {
                 const candidateLesson = targetLessons.find(
-                  (l) => l.id === savedSession.activeQuizLessonId
+                  (l) => l.id === effectiveSession.activeQuizLessonId
                 );
                 if (candidateLesson) {
                   const resumable = pickNewerQuizAttempt(
@@ -373,7 +493,7 @@ function StudyApp() {
                 }
               }
             } else {
-              restoredView = savedSession.view;
+              restoredView = effectiveSession.view;
             }
           }
 
@@ -381,22 +501,56 @@ function StudyApp() {
             setLessonsByCourse((prev) => ({ ...prev, ...newLessons }));
           }
 
-          progressMapRef.current = cloudProgress;
+          progressMapRef.current = mergedProgress;
           setCourses(finalCourses);
-          setProgressMap(cloudProgress);
+          setProgressMap(mergedProgress);
           setActiveCourseId(restoredCourseId);
           setActiveLessonIndex(restoredLessonIdx);
-          if (!isAutostart && savedSession) {
+          if (!isAutostart && effectiveSession) {
             setView(restoredView);
             setQuizLesson(restoredQuizLesson);
           }
+
+          // Persist merged cloud snapshot so stats, Focus Lock & session survive future reinstalls
+          const snapshot = {
+            attemptHistory: mergedAttempts,
+            focusLockState: mergedFocus,
+            lastSession: effectiveSession,
+            dismissedDefaultIds: mergedDismissed,
+          };
+          latestAppStateRef.current = snapshot;
+          const fingerprint = JSON.stringify({
+            ...snapshot,
+            lastSession: snapshot.lastSession
+              ? { ...snapshot.lastSession, updatedAt: '' }
+              : null,
+          });
+          await saveUserAppState(nextUser.uid, {
+            schemaVersion: 1,
+            attemptHistory: mergedAttempts,
+            focusLockState: mergedFocus,
+            lastSession: effectiveSession,
+            dismissedDefaultCourseIds: mergedDismissed,
+          });
+          lastSyncedFingerprintRef.current = fingerprint;
+          setLastSyncedAt(new Date().toISOString());
+          setSyncState('synced');
+          restoredScopeRef.current = scopeId;
+        } catch (err) {
+          setSyncState(navigator.onLine ? 'error' : 'offline');
+          setSyncError(
+            err instanceof Error ? 'Cloud sync paused. Will retry automatically.' : 'Cloud sync unavailable.'
+          );
           restoredScopeRef.current = scopeId;
         } finally {
           setLoadingCourses(false);
         }
       } else {
+        setSyncState('guest');
+        setSyncError(null);
         const guest = loadGuestState();
         const dismissed = loadDismissedDefaultIds();
+        setDismissedDefaultIds(Array.from(dismissed));
         const activeDefaults = DEFAULT_BUNDLES.filter((b) => !dismissed.has(b.course.id));
         const allBundles = [...activeDefaults, ...guest.extraCourses];
         setCourses(allBundles.map((b) => b.course));
@@ -411,6 +565,7 @@ function StudyApp() {
         let restoredQuizLesson: LessonData | null = null;
 
         if (savedSession) {
+          lastSavedSessionRef.current = savedSession;
           if (
             savedSession.courseId &&
             allBundles.some((b) => b.course.id === savedSession.courseId)
@@ -593,13 +748,16 @@ function StudyApp() {
     const scopeId = user?.uid || 'guest';
     if (!authReady || loadingCourses || restoredScopeRef.current !== scopeId) return;
     const currentLesson = activeLessons[activeLessonIndex];
-    saveSavedStudySession(scopeId, {
+    const nextSession: SavedStudySession = {
       view,
       courseId: activeCourse?.id || activeCourseId,
       lessonId: currentLesson?.id || '',
       lessonIndex: activeLessonIndex,
       activeQuizLessonId: quizLesson?.id || null,
-    });
+      updatedAt: new Date().toISOString(),
+    };
+    lastSavedSessionRef.current = nextSession;
+    saveSavedStudySession(scopeId, nextSession);
   }, [
     authReady,
     loadingCourses,
@@ -611,6 +769,84 @@ function StudyApp() {
     activeLessonIndex,
     quizLesson?.id,
   ]);
+
+  const flushCloudAppState = useCallback(async (force = false) => {
+    const currentUser = userRef.current;
+    if (!currentUser || restoredScopeRef.current !== currentUser.uid) return;
+    if (!navigator.onLine) {
+      setSyncState('offline');
+      return;
+    }
+    const payload = latestAppStateRef.current;
+    const fp = JSON.stringify({
+      attemptHistory: payload.attemptHistory,
+      focusLockState: payload.focusLockState,
+      lastSession: payload.lastSession
+        ? { ...payload.lastSession, updatedAt: '' }
+        : null,
+      dismissedDefaultIds: payload.dismissedDefaultIds,
+    });
+    if (!force && fp === lastSyncedFingerprintRef.current) return;
+
+    setSyncState('syncing');
+    setSyncError(null);
+    try {
+      await saveUserAppState(currentUser.uid, {
+        schemaVersion: 1,
+        attemptHistory: payload.attemptHistory,
+        focusLockState: payload.focusLockState,
+        lastSession: payload.lastSession,
+        dismissedDefaultCourseIds: payload.dismissedDefaultIds,
+      });
+      lastSyncedFingerprintRef.current = fp;
+      setLastSyncedAt(new Date().toISOString());
+      setSyncState('synced');
+    } catch {
+      setSyncState(navigator.onLine ? 'error' : 'offline');
+      setSyncError('Cloud sync paused. Changes are saved locally.');
+    }
+  }, []);
+
+  // Debounced auto-sync for stats, Focus Lock state, last session & dismissed defaults
+  useEffect(() => {
+    latestAppStateRef.current = {
+      attemptHistory,
+      focusLockState,
+      lastSession: lastSavedSessionRef.current,
+      dismissedDefaultIds,
+    };
+    if (!user || !authReady || loadingCourses || restoredScopeRef.current !== user.uid) return;
+    if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
+    syncTimerRef.current = window.setTimeout(() => {
+      void flushCloudAppState(false);
+    }, 1500);
+    return () => {
+      if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
+    };
+  }, [user, authReady, loadingCourses, attemptHistory, focusLockState, dismissedDefaultIds, view, activeCourseId, activeLessonIndex, quizLesson?.id, flushCloudAppState]);
+
+  // Flush pending cloud writes when backgrounding or reconnecting online
+  useEffect(() => {
+    const onOnline = () => {
+      if (userRef.current) void flushCloudAppState(false);
+    };
+    const onOffline = () => {
+      if (userRef.current) setSyncState('offline');
+    };
+    const onHide = () => {
+      if (document.visibilityState === 'hidden' && userRef.current) {
+        void flushCloudAppState(false);
+      }
+    };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    document.addEventListener('visibilitychange', onHide);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      document.removeEventListener('visibilitychange', onHide);
+    };
+  }, [flushCloudAppState]);
 
   const dailyStudyTarget = useMemo(
     () =>
@@ -862,11 +1098,16 @@ function StudyApp() {
   }
 
   async function handleDeleteCourse(courseId: string) {
+    const nextDismissed = new Set(dismissedDefaultIds);
     for (const baseId of DEFAULT_BUNDLE_IDS) {
       if (courseId === baseId || courseId.startsWith(`${baseId}-`)) {
         addDismissedDefaultId(baseId);
+        nextDismissed.add(baseId);
       }
     }
+    const nextDismissedList = Array.from(nextDismissed);
+    setDismissedDefaultIds(nextDismissedList);
+    saveDismissedDefaultIds(nextDismissedList);
 
     const scopeId = user?.uid || 'guest';
     clearCourseSessionArtifacts(scopeId, courseId, lessonsByCourse[courseId] || []);
@@ -1063,6 +1304,181 @@ function StudyApp() {
     });
   }
 
+  async function handleSyncNow() {
+    if (!user) return;
+    await flushCloudAppState(true);
+    for (const prog of Object.values(progressMapRef.current)) {
+      await saveUserProgressToFirestore(user.uid, prog).catch(() => {});
+    }
+  }
+
+  async function handleRefreshFromCloud() {
+    if (!user) return;
+    setSyncState('syncing');
+    const [cloudCourses, cloudProgress, cloudAppState] = await Promise.all([
+      fetchUserCoursesFromFirestore(user.uid),
+      fetchUserProgressMap(user.uid),
+      fetchUserAppState(user.uid),
+    ]);
+    const finalCourses = [...cloudCourses];
+    setCourses(finalCourses);
+    progressMapRef.current = cloudProgress;
+    setProgressMap(cloudProgress);
+    if (cloudAppState) {
+      saveAttemptHistory(user.uid, cloudAppState.attemptHistory);
+      setAttemptHistory(cloudAppState.attemptHistory);
+      saveFocusLockState(user.uid, cloudAppState.focusLockState);
+      setFocusLockState(cloudAppState.focusLockState);
+      saveDismissedDefaultIds(cloudAppState.dismissedDefaultCourseIds);
+      setDismissedDefaultIds(cloudAppState.dismissedDefaultCourseIds);
+      if (cloudAppState.lastSession) {
+        lastSavedSessionRef.current = cloudAppState.lastSession;
+        saveSavedStudySession(user.uid, cloudAppState.lastSession);
+      }
+      lastSyncedFingerprintRef.current = JSON.stringify({
+        attemptHistory: cloudAppState.attemptHistory,
+        focusLockState: cloudAppState.focusLockState,
+        lastSession: cloudAppState.lastSession
+          ? { ...cloudAppState.lastSession, updatedAt: '' }
+          : null,
+        dismissedDefaultIds: cloudAppState.dismissedDefaultCourseIds,
+      });
+    }
+    setLastSyncedAt(new Date().toISOString());
+    setSyncState('synced');
+  }
+
+  function handleExportBackup() {
+    const customCourses = user
+      ? courses
+          .filter((c) => !DEFAULT_BUNDLE_IDS.has(c.id) && !Array.from(DEFAULT_BUNDLE_IDS).some((base) => c.id.startsWith(`${base}-`)))
+          .map((c) => ({ course: c, lessons: lessonsByCourse[c.id] || [] }))
+          .filter((b) => b.lessons.length > 0)
+      : extraGuestCourses;
+
+    const envelope = buildBackupEnvelope({
+      accountEmail: user?.email || null,
+      attemptHistory,
+      focusLockState,
+      lastSession: lastSavedSessionRef.current,
+      dismissedDefaultCourseIds: dismissedDefaultIds,
+      progressMap: progressMapRef.current,
+      customCourses,
+    });
+
+    const blob = new Blob([JSON.stringify(envelope, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    link.href = url;
+    link.download = `atomize-backup-${dateStamp}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  async function handleImportBackup(
+    rawText: string
+  ): Promise<{ ok: boolean; message: string }> {
+    const parsed = parseAndValidateBackupEnvelope(rawText);
+    if (!parsed.ok) {
+      return { ok: false, message: parsed.error };
+    }
+    const { data } = parsed.envelope;
+    const scopeId = user?.uid || 'guest';
+
+    const mergedAttempts = mergeAttemptHistory(attemptHistory, data.attemptHistory);
+    saveAttemptHistory(scopeId, mergedAttempts);
+    setAttemptHistory(mergedAttempts);
+
+    const mergedFocus = mergeFocusLockStates(focusLockState, data.focusLockState);
+    saveFocusLockState(scopeId, mergedFocus);
+    setFocusLockState(mergedFocus);
+
+    const mergedDismissed = Array.from(
+      new Set([...dismissedDefaultIds, ...data.dismissedDefaultCourseIds])
+    ).slice(0, 20);
+    saveDismissedDefaultIds(mergedDismissed);
+    setDismissedDefaultIds(mergedDismissed);
+
+    const mergedProgress = mergeProgressMaps(progressMapRef.current, data.progressMap);
+    progressMapRef.current = mergedProgress;
+    setProgressMap(mergedProgress);
+
+    let addedCourses = 0;
+    const nextExtra = [...extraGuestCourses];
+    for (const bundle of data.customCourses) {
+      const exists = courses.some(
+        (c) => c.id === bundle.course.id || c.title.toLowerCase() === bundle.course.title.toLowerCase()
+      );
+      if (exists) continue;
+      addedCourses += 1;
+      if (user) {
+        const saved = await saveCourseBundleToFirestore(user.uid, bundle);
+        setCourses((prev) => [saved, ...prev]);
+        setLessonsByCourse((prev) => ({ ...prev, [saved.id]: bundle.lessons }));
+      } else {
+        nextExtra.unshift(bundle);
+        setCourses((prev) => [bundle.course, ...prev]);
+        setLessonsByCourse((prev) => ({ ...prev, [bundle.course.id]: bundle.lessons }));
+      }
+    }
+
+    if (user) {
+      for (const prog of Object.values(mergedProgress)) {
+        await saveUserProgressToFirestore(user.uid, prog).catch(() => {});
+      }
+      latestAppStateRef.current = {
+        attemptHistory: mergedAttempts,
+        focusLockState: mergedFocus,
+        lastSession: lastSavedSessionRef.current || data.lastSession,
+        dismissedDefaultIds: mergedDismissed,
+      };
+      await flushCloudAppState(true);
+    } else {
+      setExtraGuestCourses(nextExtra);
+      extraGuestCoursesRef.current = nextExtra;
+      saveGuestState(nextExtra, mergedProgress);
+    }
+
+    return {
+      ok: true,
+      message: `Backup merged: ${mergedAttempts.length} quiz attempts, ${Object.keys(mergedProgress).length} course progress records${addedCourses > 0 ? `, and ${addedCourses} custom course(s)` : ''} restored.`,
+    };
+  }
+
+  async function handleSignOutSafe() {
+    if (user) {
+      await flushCloudAppState(false).catch(() => {});
+    }
+    setAccountModalOpen(false);
+    await signOutAccount();
+  }
+
+  const syncCardNode = (
+    <CloudSyncCard
+      isSignedIn={Boolean(user)}
+      userEmail={user?.email}
+      userName={user?.displayName}
+      syncState={syncState}
+      lastSyncedAt={lastSyncedAt}
+      syncError={syncError}
+      summary={{
+        coursesCount: courses.length,
+        lessonsMastered: metrics.lessonsPassed,
+        quizAttemptsCount: attemptHistory.length,
+        focusStreakDays: focusLockStatus.unlockedStreakDays,
+      }}
+      onSignIn={handleSignIn}
+      onSignOut={user ? () => void handleSignOutSafe() : undefined}
+      onSyncNow={handleSyncNow}
+      onExportBackup={handleExportBackup}
+      onImportBackup={handleImportBackup}
+      onRefreshFromCloud={handleRefreshFromCloud}
+    />
+  );
+
   return (
     <div className="min-h-screen bg-[#F7F8FA] text-[#182230] flex flex-col pb-[calc(5rem+var(--safe-bottom))] md:pb-8">
       {/* 3-Zone Top Bar Contract */}
@@ -1128,20 +1544,22 @@ function StudyApp() {
             )}
           </nav>
 
-          {/* Zone 3: Single Primary Account Action */}
+          {/* Zone 3: Single Primary Account & Sync Action */}
           <div className="flex items-center gap-3 shrink-0">
             {user ? (
               <button
                 type="button"
-                onClick={() => void signOutAccount()}
+                onClick={() => setAccountModalOpen(true)}
                 className="inline-flex items-center gap-2 px-3.5 py-2 min-h-[40px] bg-[#182230]/6 text-[#182230] text-xs font-semibold rounded-xl hover:bg-[#182230]/12 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                title={`Signed in as ${user.email || user.displayName || 'Learner'}`}
+                title={`Account & Cloud Sync (${user.email || user.displayName || 'Learner'})`}
               >
-                <UserIcon className="w-3.5 h-3.5 text-[#1D4ED8]" aria-hidden="true" />
+                <Cloud
+                  className={`w-3.5 h-3.5 ${syncState === 'synced' ? 'text-[#1D4ED8]' : 'text-[#182230]/60'}`}
+                  aria-hidden="true"
+                />
                 <span className="max-w-[120px] truncate">
                   {user.displayName?.split(' ')[0] || 'Account'}
                 </span>
-                <LogOut className="w-3.5 h-3.5 text-[#182230]/60" aria-hidden="true" />
               </button>
             ) : (
               <button
@@ -1258,6 +1676,7 @@ function StudyApp() {
                 setView('library');
               }
             }}
+            syncSlot={syncCardNode}
           />
         )}
 
@@ -1390,6 +1809,34 @@ function StudyApp() {
       )}
 
       {authModalOpen && <AuthModal onClose={() => setAuthModalOpen(false)} />}
+
+      {accountModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Account and Cloud Sync"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F172A]/60 p-4"
+          onClick={() => setAccountModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-2xl bg-[#F7F8FA] border border-[#182230]/12 rounded-2xl p-4 sm:p-5 space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-1">
+              <p className="text-sm font-bold text-[#182230]">Account & Reinstall Backup</p>
+              <button
+                type="button"
+                aria-label="Close account dialog"
+                onClick={() => setAccountModalOpen(false)}
+                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[#182230]/60 hover:text-[#182230] hover:bg-[#182230]/8 cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+            {syncCardNode}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

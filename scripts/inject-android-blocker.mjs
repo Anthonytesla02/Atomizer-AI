@@ -116,6 +116,12 @@ if (!manifest.includes('REQUEST_IGNORE_BATTERY_OPTIMIZATIONS')) {
   manifest = manifest.replace('<application', `${permissionsBlock}\n    <application`);
 }
 
+if (/android:allowBackup="false"/.test(manifest)) {
+  manifest = manifest.replace('android:allowBackup="false"', 'android:allowBackup="true"');
+} else if (!manifest.includes('android:allowBackup=')) {
+  manifest = manifest.replace('<application', '<application android:allowBackup="true"');
+}
+
 const componentsBlock = `
         <activity
             android:name="com.atomize.studyapp.focus.BounceActivity"

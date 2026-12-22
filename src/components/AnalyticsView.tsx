@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { ArrowRight, BookOpen, CheckCircle2, Clock, Flame, Target, TrendingUp, XCircle } from 'lucide-react';
 import type { LearningMetricsSummary } from '../utils/studyLogic';
 
@@ -7,6 +8,7 @@ interface AnalyticsViewProps {
   onOpenLibrary: () => void;
   onResumeStudying: () => void;
   hasAnyCourse: boolean;
+  syncSlot?: ReactNode;
 }
 
 function formatShortDate(iso: string): string {
@@ -26,6 +28,7 @@ export function AnalyticsView({
   onOpenLibrary,
   onResumeStudying,
   hasAnyCourse,
+  syncSlot,
 }: AnalyticsViewProps) {
   const maxDailyAttempts = Math.max(1, ...metrics.dailyActivity.map((d) => d.attempts));
 
@@ -251,7 +254,7 @@ export function AnalyticsView({
               Latest topic checks recorded across your study sessions
             </p>
           </div>
-          <span className="text-xs font-mono tabular-nums text-[#182230]/65">
+          <span className="text-xs font-mono tabular-nums text-[#182230]/65 whitespace-nowrap shrink-0">
             {metrics.recentAttempts.length} shown
           </span>
         </div>
@@ -349,6 +352,8 @@ export function AnalyticsView({
           </>
         )}
       </div>
+
+      {syncSlot}
     </section>
   );
 }

@@ -108,7 +108,7 @@
     },
     "Lesson": {
       "title": "Lesson",
-      "description": "A single TOC-ordered lesson containing raw extracted text, full page capture, bite-sized chunks, and quiz pool.",
+      "description": "A single TOC-ordered lesson containing raw extracted text, full page capture, bite-sized chunks, quiz pool, and practice exercises.",
       "type": "object",
       "properties": {
         "id": {
@@ -161,6 +161,9 @@
         "quizPool": {
           "type": "array"
         },
+        "exercises": {
+          "type": "array"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -183,7 +186,7 @@
     },
     "CourseProgress": {
       "title": "CourseProgress",
-      "description": "Tracks completed lesson IDs, quiz grades, and current topic for a learner on a course.",
+      "description": "Tracks completed lesson IDs, quiz grades, quiz drafts, exercise submissions/positions, and current topic for a learner on a course.",
       "type": "object",
       "properties": {
         "courseId": {
@@ -202,6 +205,15 @@
         "quizResults": {
           "type": "object"
         },
+        "exerciseSubmissions": {
+          "type": "object"
+        },
+        "exercisePositions": {
+          "type": "object"
+        },
+        "quizDrafts": {
+          "type": "object"
+        },
         "currentLessonId": {
           "type": "string",
           "maxLength": 128
@@ -212,6 +224,49 @@
         }
       },
       "required": ["courseId", "ownerId", "completedLessonIds", "quizResults", "currentLessonId", "updatedAt"]
+    },
+    "UserAppState": {
+      "title": "UserAppState",
+      "description": "Cloud-synced learner analytics history, Focus Lock settings/streaks/blocked apps, dismissed defaults, and last active study session so deleting and reinstalling the app loses nothing.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "schemaVersion": {
+          "type": "integer"
+        },
+        "attemptHistory": {
+          "type": "array",
+          "description": "Bounded list (<= 200) of completed quiz attempt events for charts, streaks, and tables."
+        },
+        "focusLockState": {
+          "type": "object",
+          "description": "Synced Focus Lock configuration, custom blocked apps, unlock streaks, and bypass logs."
+        },
+        "lastSession": {
+          "type": "object",
+          "description": "Last viewed screen, course, lesson, and active quiz identifier for instant resume after reinstall."
+        },
+        "dismissedDefaultCourseIds": {
+          "type": "array",
+          "description": "Bounded list (<= 20) of default course IDs the user explicitly removed."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "schemaVersion",
+        "attemptHistory",
+        "focusLockState",
+        "dismissedDefaultCourseIds",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -221,7 +276,11 @@
     },
     "/users/{userId}/progress/{courseId}": {
       "schema": { "$ref": "#/entities/CourseProgress" },
-      "description": "Learner topic completion and quiz result records per course."
+      "description": "Learner topic completion, quiz results/drafts, and exercise records per course."
+    },
+    "/users/{userId}/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/UserAppState" },
+      "description": "Private synced app state (stats history, Focus Lock state, last session, dismissed defaults) retained across app reinstalls."
     },
     "/courses/{courseId}": {
       "schema": { "$ref": "#/entities/Course" },

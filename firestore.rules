@@ -116,6 +116,28 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidAppState(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'schemaVersion', 'attemptHistory', 'focusLockState',
+          'dismissedDefaultCourseIds', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'schemaVersion', 'attemptHistory', 'focusLockState',
+          'lastSession', 'dismissedDefaultCourseIds', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 10
+        && data.attemptHistory is list && data.attemptHistory.size() <= 200
+        && (data.attemptHistory.size() == 0 || data.attemptHistory[0] is map)
+        && data.focusLockState is map
+        && (!('lastSession' in data) || data.lastSession == null || data.lastSession is map)
+        && data.dismissedDefaultCourseIds is list && data.dismissedDefaultCourseIds.size() <= 20
+        && (data.dismissedDefaultCourseIds.size() == 0 || data.dismissedDefaultCourseIds[0] is string)
+        && data.updatedAt is timestamp;
+    }
+
     match /users/{userId} {
       allow get: if isValidId(userId) && isOwner(userId);
       allow list: if false;
@@ -147,6 +169,25 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['completedLessonIds', 'quizResults', 'exerciseSubmissions', 'exercisePositions', 'quizDrafts', 'currentLessonId', 'updatedAt']);
         allow delete: if isValidId(userId) && isValidId(courseId) && isOwner(userId);
+      }
+
+      match /settings/{settingId} {
+        allow get: if isValidId(userId) && isValidId(settingId) && settingId == 'appState' && isOwner(userId);
+        allow list: if false;
+        allow create: if isValidId(userId) && isValidId(settingId) && settingId == 'appState'
+          && isOwner(userId)
+          && isValidAppState(incoming(), userId)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(settingId) && settingId == 'appState'
+          && isOwner(userId)
+          && isValidAppState(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'schemaVersion', 'attemptHistory', 'focusLockState',
+            'lastSession', 'dismissedDefaultCourseIds', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(settingId) && settingId == 'appState' && isOwner(userId);
       }
     }
 

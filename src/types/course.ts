@@ -27,6 +27,29 @@ export interface QuizQuestion {
   explanation: string;
 }
 
+export type ExerciseKind = 'conceptual' | 'problem' | 'exercise';
+export type AnswerSource = 'openstax' | 'ai-solved';
+
+export interface PracticeExercise {
+  id: string;
+  number: string;
+  kind: ExerciseKind;
+  prompt: string;
+  referenceAnswer: string;
+  answerSource: AnswerSource;
+  figureUrl?: string;
+  figureCaption?: string;
+}
+
+export interface ExerciseSubmissionRecord {
+  exerciseId: string;
+  userAnswer: string;
+  isCorrect: boolean;
+  scorePct: number;
+  feedback: string;
+  submittedAt: string;
+}
+
 export interface LessonData {
   id: string;
   order: number;
@@ -39,6 +62,7 @@ export interface LessonData {
   learningObjectives: string[];
   chunks: LessonChunk[];
   quizPool: QuizQuestion[];
+  exercises?: PracticeExercise[];
 }
 
 export interface ChapterOutline {
@@ -75,18 +99,29 @@ export interface LessonQuizResult {
   completedAt: string;
 }
 
-export interface CourseProgress {
-  courseId: string;
-  completedLessonIds: string[];
-  quizResults: Record<string, LessonQuizResult>;
-  currentLessonId: string;
-  updatedAt: string;
-}
-
 export interface ActiveQuizQuestion {
   id: string;
   question: string;
   options: string[];
   correctIndex: number;
   explanation: string;
+}
+
+export interface SavedQuizAttempt {
+  lessonId: string;
+  questions: ActiveQuizQuestion[];
+  currentIndex: number;
+  selectedAnswers: Record<number, number>;
+  updatedAt: string;
+}
+
+export interface CourseProgress {
+  courseId: string;
+  completedLessonIds: string[];
+  quizResults: Record<string, LessonQuizResult>;
+  exerciseSubmissions?: Record<string, Record<string, ExerciseSubmissionRecord>>;
+  exercisePositions?: Record<string, number>;
+  quizDrafts?: Record<string, SavedQuizAttempt>;
+  currentLessonId: string;
+  updatedAt: string;
 }

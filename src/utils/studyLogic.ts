@@ -3,10 +3,12 @@ import type {
   ChapterOutline,
   CourseProgress,
   CourseRecord,
+  ExerciseSubmissionRecord,
   FullCourseBundle,
   LessonChunk,
   LessonData,
   LessonQuizResult,
+  PracticeExercise,
   QuizQuestion,
 } from '../types/course';
 
@@ -371,6 +373,15 @@ export function buildLocalTextCourseBundle(params: {
       };
     });
 
+    const exercises: PracticeExercise[] = poolSource.slice(0, 3).map((sentence, exIdx) => ({
+      id: `${sanitizeDocId(sec.title, `lesson-${idx + 1}`)}-ex-${exIdx + 1}`,
+      number: String(exIdx + 1),
+      kind: 'conceptual',
+      prompt: `In your own words, explain the following idea from "${sec.title}": ${sentence.replace(/[.!?]+$/, '')}?`,
+      referenceAnswer: sentence,
+      answerSource: 'ai-solved',
+    }));
+
     const lessonId = `${String(idx + 1).padStart(2, '0')}-${sanitizeDocId(sec.title, `lesson-${idx + 1}`)}`;
     return {
       id: lessonId,
@@ -382,6 +393,7 @@ export function buildLocalTextCourseBundle(params: {
       learningObjectives: sentences.slice(0, 3).map((s) => s.slice(0, 140)),
       chunks,
       quizPool,
+      exercises,
     };
   });
 
@@ -682,3 +694,188 @@ export function computeLearningMetrics(params: {
     recentAttempts: sortedAttempts.slice(0, 8),
   };
 }
+
+const STOPWORDS = new Set([
+  'the', 'and', 'for', 'that', 'this', 'with', 'are', 'from', 'have', 'was', 'were',
+  'will', 'would', 'could', 'should', 'into', 'than', 'then', 'they', 'them', 'their',
+  'there', 'these', 'those', 'what', 'when', 'where', 'which', 'while', 'about', 'because',
+  'does', 'did', 'done', 'being', 'been', 'also', 'only', 'such', 'more', 'most', 'some',
+  'very', 'just', 'like', 'over', 'both', 'each', 'other', 'can', 'not', 'but', 'its', 'you',
+  'used', 'uses', 'using', 'make', 'makes', 'often',
+]);
+
+function normalizeMathUnicode(raw: string): string {
+  const supDigits: Record<string, string> = {
+    '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4',
+    '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9',
+    '⁺': '+', '⁻': '-',
+  };
+  return raw
+    .replace(/−/g, '-')
+    .replace(/×/g, '*')
+    .replace(/10([⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻]+)/g, (_, exp: string) => {
+      const ascii = exp.split('').map((c) => supDigits[c] ?? c).join('');
+      return `10^${ascii}`;
+    })
+    .replace(/\b(\d+(?:\.\d+)?)\s*\*\s*10\^([+-]?\d+)\b/g, '$1e$2');
+}
+
+function extractNumericValues(raw: string): number[] {
+  const normalized = normalizeMathUnicode(raw.toLowerCase());
+  const matches = normalized.match(/[+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?/g) || [];
+  return matches
+    .map((m) => Number(m))
+    .filter((n) => Number.isFinite(n));
+}
+
+function extractContentTokens(raw: string): Set<string> {
+  const tokens = raw
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .split(/\s+/)
+    .filter((t) => t.length >= 3 && !STOPWORDS.has(t));
+  return new Set(tokens);
+}
+
+/**
+ * Deterministic offline grader comparing a student's written or numerical answer
+ * against the official/reference answer. Used as fallback when offline or when
+ * the server grading API is unreachable.
+ */
+export function gradeExerciseAnswerLocally(
+  userAnswer: string,
+  referenceAnswer: string
+): { isCorrect: boolean; scorePct: number; feedback: string } {
+  const u = userAnswer.trim();
+  const r = referenceAnswer.trim();
+  if (!u) {
+    return {
+      isCorrect: false,
+      scorePct: 0,
+      feedback: 'Please write an answer before submitting.',
+    };
+  }
+  if (!r) {
+    return {
+      isCorrect: true,
+      scorePct: 100,
+      feedback: 'Response recorded against this practice prompt.',
+    };
+  }
+
+  const uNorm = normalizeMathUnicode(u.toLowerCase()).replace(/\s+/g, ' ').trim();
+  const rNorm = normalizeMathUnicode(r.toLowerCase()).replace(/\s+/g, ' ').trim();
+
+  if (uNorm === rNorm || (rNorm.length >= 4 && uNorm.includes(rNorm))) {
+    return {
+      isCorrect: true,
+      scorePct: 100,
+      feedback: 'Exact match with the reference answer.',
+    };
+  }
+
+  // Numerical comparison (accepts ±4% tolerance and scientific notation)
+  const refNums = extractNumericValues(r);
+  const userNums = extractNumericValues(u);
+  let numScore: number | null = null;
+  if (refNums.length > 0) {
+    let matchedNums = 0;
+    for (const rn of refNums) {
+      const tol = Math.max(Math.abs(rn) * 0.04, 0.01);
+      if (userNums.some((un) => Math.abs(un - rn) <= tol)) {
+        matchedNums++;
+      }
+    }
+    numScore = Math.round((matchedNums / refNums.length) * 100);
+  }
+
+  // Conceptual keyword overlap with lightweight root matching (e.g. represents ≈ representation)
+  const refTokens = extractContentTokens(r);
+  const userTokens = extractContentTokens(u);
+  const userList = Array.from(userTokens);
+  let tokenScore: number | null = null;
+  if (refTokens.size > 0) {
+    let overlap = 0;
+    for (const rt of refTokens) {
+      if (userTokens.has(rt)) {
+        overlap++;
+      } else if (rt.length >= 6 && userList.some((ut) => ut.length >= 6 && ut.slice(0, 6) === rt.slice(0, 6))) {
+        overlap++;
+      }
+    }
+    tokenScore = Math.round((overlap / refTokens.size) * 100);
+  }
+
+  let scorePct = 0;
+  if (numScore !== null && tokenScore !== null) {
+    scorePct = Math.round(numScore * 0.7 + tokenScore * 0.3);
+    // Pure exact number answer still earns high credit when reference has extra unit prose
+    if (numScore === 100 && userNums.length >= refNums.length) {
+      scorePct = Math.max(scorePct, 90);
+    }
+  } else if (numScore !== null) {
+    scorePct = numScore;
+  } else if (tokenScore !== null) {
+    scorePct = tokenScore;
+  }
+
+  const isCorrect = scorePct >= QUIZ_PASS_THRESHOLD;
+  const feedback = isCorrect
+    ? `Good match (${scorePct}%). Compare your wording and units against the reference answer below.`
+    : numScore !== null && numScore < 70
+      ? `Some numerical values did not match the reference answer (${scorePct}%). Review the reference solution and try again.`
+      : `Your answer is missing key details from the reference answer (${scorePct}%). Review the reference solution and revise.`;
+
+  return { isCorrect, scorePct, feedback };
+}
+
+export interface ExerciseProgressSummary {
+  total: number;
+  gradedCount: number;
+  correctCount: number;
+  avgScorePct: number;
+  allGraded: boolean;
+  passed: boolean;
+}
+
+export function computeExerciseProgress(
+  exercises: PracticeExercise[] | undefined,
+  submissions: Record<string, ExerciseSubmissionRecord> | undefined,
+  passingThreshold: number = QUIZ_PASS_THRESHOLD
+): ExerciseProgressSummary {
+  const list = exercises || [];
+  const total = list.length;
+  if (total === 0) {
+    return {
+      total: 0,
+      gradedCount: 0,
+      correctCount: 0,
+      avgScorePct: 100,
+      allGraded: true,
+      passed: true,
+    };
+  }
+  const subMap = submissions || {};
+  let gradedCount = 0;
+  let correctCount = 0;
+  let scoreSum = 0;
+  for (const ex of list) {
+    const sub = subMap[ex.id];
+    if (sub) {
+      gradedCount += 1;
+      if (sub.isCorrect) correctCount += 1;
+      scoreSum += Math.max(0, Math.min(100, Number(sub.scorePct) || 0));
+    }
+  }
+  const allGraded = gradedCount >= total;
+  const avgScorePct = gradedCount > 0 ? Math.round(scoreSum / total) : 0;
+  return {
+    total,
+    gradedCount,
+    correctCount,
+    avgScorePct,
+    allGraded,
+    passed: allGraded && avgScorePct >= passingThreshold,
+  };
+}
+

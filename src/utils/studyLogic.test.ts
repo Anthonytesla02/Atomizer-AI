@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import {
   buildLocalTextCourseBundle,
   calculateCourseProgress,
+  computeExerciseProgress,
   computeLearningMetrics,
   formatBookSlugTitle,
+  gradeExerciseAnswerLocally,
   gradeQuizAttempt,
   INACTIVITY_TIMEOUT_MS,
   isLessonUnlocked,
@@ -200,3 +202,66 @@ test('sanitizeDocId generates safe Firestore identifiers', () => {
   assert.equal(sanitizeDocId('Biology 2e / Ch. 1!'), 'biology-2e-ch-1');
   assert.equal(sanitizeDocId('   ', 'fallback-id'), 'fallback-id');
 });
+
+test('gradeExerciseAnswerLocally grades numerical, scientific notation, and conceptual answers', () => {
+  // Exact/close numerical match with tolerance
+  const numOk = gradeExerciseAnswerLocally('29.2 m/s', '29.1 m/s');
+  assert.equal(numOk.isCorrect, true);
+  assert.ok(numOk.scorePct >= 70);
+
+  // Scientific notation equivalence
+  const sciOk = gradeExerciseAnswerLocally('3.0e8 m/s', '3.00 × 10⁸ m/s');
+  assert.equal(sciOk.isCorrect, true);
+
+  // Wrong numerical answer fails
+  const numBad = gradeExerciseAnswerLocally('5 m/s', '42.0 m/s');
+  assert.equal(numBad.isCorrect, false);
+
+  // Conceptual paraphrase passes
+  const conceptOk = gradeExerciseAnswerLocally(
+    'A model represents physical systems to help scientists visualize and test phenomena.',
+    'A model is a simplified representation of physical systems used to visualize and explain phenomena.'
+  );
+  assert.equal(conceptOk.isCorrect, true);
+
+  // Blank fails
+  const blank = gradeExerciseAnswerLocally('   ', '10 m');
+  assert.equal(blank.isCorrect, false);
+  assert.equal(blank.scorePct, 0);
+});
+
+test('computeExerciseProgress requires all questions graded and >= 70% average to pass', () => {
+  const exercises = [
+    { id: 'e1', number: '1', kind: 'conceptual' as const, prompt: 'Q1', referenceAnswer: 'A1', answerSource: 'openstax' as const },
+    { id: 'e2', number: '2', kind: 'problem' as const, prompt: 'Q2', referenceAnswer: '10 m', answerSource: 'openstax' as const },
+  ];
+
+  const partial = computeExerciseProgress(exercises, {
+    e1: { exerciseId: 'e1', userAnswer: 'A1', isCorrect: true, scorePct: 100, feedback: 'ok', submittedAt: '2026-12-22T00:00:00Z' },
+  });
+  assert.equal(partial.gradedCount, 1);
+  assert.equal(partial.allGraded, false);
+  assert.equal(partial.passed, false);
+
+  const failing = computeExerciseProgress(exercises, {
+    e1: { exerciseId: 'e1', userAnswer: 'A1', isCorrect: true, scorePct: 80, feedback: 'ok', submittedAt: '2026-12-22T00:00:00Z' },
+    e2: { exerciseId: 'e2', userAnswer: 'wrong', isCorrect: false, scorePct: 20, feedback: 'no', submittedAt: '2026-12-22T00:00:00Z' },
+  });
+  assert.equal(failing.allGraded, true);
+  assert.equal(failing.avgScorePct, 50);
+  assert.equal(failing.passed, false);
+
+  const passing = computeExerciseProgress(exercises, {
+    e1: { exerciseId: 'e1', userAnswer: 'A1', isCorrect: true, scorePct: 100, feedback: 'ok', submittedAt: '2026-12-22T00:00:00Z' },
+    e2: { exerciseId: 'e2', userAnswer: '10 m', isCorrect: true, scorePct: 90, feedback: 'ok', submittedAt: '2026-12-22T00:00:00Z' },
+  });
+  assert.equal(passing.allGraded, true);
+  assert.equal(passing.avgScorePct, 95);
+  assert.equal(passing.passed, true);
+
+  // Lessons with zero exercises pass automatically
+  const empty = computeExerciseProgress([], {});
+  assert.equal(empty.allGraded, true);
+  assert.equal(empty.passed, true);
+});
+

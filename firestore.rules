@@ -75,7 +75,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'courseId', 'ownerId', 'order', 'chapterTitle', 'title', 'sourceUrl',
-          'fullPageImageUrl', 'rawText', 'estimatedMinutes', 'learningObjectives', 'chunks', 'quizPool', 'createdAt'
+          'fullPageImageUrl', 'rawText', 'estimatedMinutes', 'learningObjectives', 'chunks', 'quizPool', 'exercises', 'createdAt'
         ])
         && isValidId(data.id)
         && isValidId(data.courseId)
@@ -95,12 +95,13 @@ service cloud.firestore {
         && data.chunks[0] is map
         && data.quizPool is list && data.quizPool.size() >= 1 && data.quizPool.size() <= 20
         && data.quizPool[0] is map
+        && (!('exercises' in data) || (data.exercises is list && data.exercises.size() <= 80))
         && data.createdAt is timestamp;
     }
 
     function isValidProgress(data, courseId) {
       return data.keys().hasAll(['courseId', 'ownerId', 'completedLessonIds', 'quizResults', 'currentLessonId', 'updatedAt'])
-        && data.keys().hasOnly(['courseId', 'ownerId', 'completedLessonIds', 'quizResults', 'currentLessonId', 'updatedAt'])
+        && data.keys().hasOnly(['courseId', 'ownerId', 'completedLessonIds', 'quizResults', 'exerciseSubmissions', 'exercisePositions', 'quizDrafts', 'currentLessonId', 'updatedAt'])
         && isValidId(data.courseId)
         && data.courseId == courseId
         && isValidId(data.ownerId)
@@ -108,6 +109,9 @@ service cloud.firestore {
         && data.completedLessonIds is list && data.completedLessonIds.size() <= 200
         && (data.completedLessonIds.size() == 0 || data.completedLessonIds[0] is string)
         && data.quizResults is map
+        && (!('exerciseSubmissions' in data) || data.exerciseSubmissions is map)
+        && (!('exercisePositions' in data) || data.exercisePositions is map)
+        && (!('quizDrafts' in data) || data.quizDrafts is map)
         && data.currentLessonId is string && data.currentLessonId.size() <= 128
         && data.updatedAt is timestamp;
     }
@@ -141,7 +145,7 @@ service cloud.firestore {
           && incoming().courseId == existing().courseId
           && incoming().ownerId == existing().ownerId
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['completedLessonIds', 'quizResults', 'currentLessonId', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['completedLessonIds', 'quizResults', 'exerciseSubmissions', 'exercisePositions', 'quizDrafts', 'currentLessonId', 'updatedAt']);
         allow delete: if isValidId(userId) && isValidId(courseId) && isOwner(userId);
       }
     }

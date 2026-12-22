@@ -6,8 +6,19 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import type { ActiveQuizQuestion, LessonData, QuizQuestion } from '../types/course';
+import { useEffect, useRef, useState } from 'react';
+import type {
+  ActiveQuizQuestion,
+  LessonData,
+  QuizQuestion,
+  SavedQuizAttempt,
+} from '../types/course';
+import {
+  clearSavedQuizAttempt,
+  loadSavedQuizAttempt,
+  pickNewerQuizAttempt,
+  saveSavedQuizAttempt,
+} from '../utils/sessionPersistence';
 import {
   formatQuizResultRecord,
   gradeQuizAttempt,
@@ -16,8 +27,13 @@ import {
 } from '../utils/studyLogic';
 
 interface TopicQuizModalProps {
+  scopeId: string;
+  courseId: string;
   lesson: LessonData;
+  savedAttempt?: SavedQuizAttempt | null;
   hasNextLesson: boolean;
+  onSaveAttempt?: (attempt: SavedQuizAttempt) => void;
+  onClearAttempt?: (lessonId: string) => void;
   onPassAndContinue: (result: ReturnType<typeof formatQuizResultRecord>, moveNext: boolean) => void;
   onRecordAttempt?: (attempt: {
     lesson: LessonData;
@@ -31,8 +47,13 @@ interface TopicQuizModalProps {
 }
 
 export function TopicQuizModal({
+  scopeId,
+  courseId,
   lesson,
+  savedAttempt,
   hasNextLesson,
+  onSaveAttempt,
+  onClearAttempt,
   onPassAndContinue,
   onRecordAttempt,
   onClose,
@@ -42,13 +63,61 @@ export function TopicQuizModal({
   const [currentIndex, setCurrentIndex] = useState(0);
   const [selectedAnswers, setSelectedAnswers] = useState<Record<number, number>>({});
   const [isFinished, setIsFinished] = useState(false);
+  const isMountedRef = useRef(true);
 
-  async function initializeAttempt() {
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  function persistProgress(
+    nextQuestions: ActiveQuizQuestion[],
+    nextIndex: number,
+    nextAnswers: Record<number, number>
+  ) {
+    if (nextQuestions.length === 0) return;
+    const payload: SavedQuizAttempt = {
+      lessonId: lesson.id,
+      questions: nextQuestions,
+      currentIndex: nextIndex,
+      selectedAnswers: nextAnswers,
+      updatedAt: new Date().toISOString(),
+    };
+    saveSavedQuizAttempt(scopeId, courseId, payload);
+    onSaveAttempt?.(payload);
+  }
+
+  function clearProgress() {
+    clearSavedQuizAttempt(scopeId, courseId, lesson.id);
+    onClearAttempt?.(lesson.id);
+  }
+
+  async function initializeAttempt(forceNew = false) {
+    if (!forceNew) {
+      const localSaved = loadSavedQuizAttempt(scopeId, courseId, lesson.id);
+      const restored = pickNewerQuizAttempt(localSaved, savedAttempt ?? null);
+      if (restored && restored.lessonId === lesson.id && restored.questions.length > 0) {
+        setQuestions(restored.questions);
+        setCurrentIndex(restored.currentIndex);
+        setSelectedAnswers(restored.selectedAnswers);
+        setIsFinished(false);
+        setLoadingQuiz(false);
+        // Keep local cache synced if restored from newer remote attempt
+        saveSavedQuizAttempt(scopeId, courseId, restored);
+        return;
+      }
+    } else {
+      clearProgress();
+    }
+
     setLoadingQuiz(true);
     setCurrentIndex(0);
     setSelectedAnswers({});
     setIsFinished(false);
 
+    let generatedQuestions: ActiveQuizQuestion[] | null = null;
     try {
       const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
       const res = await fetch(`${apiBase}/api/quiz/generate`, {
@@ -63,22 +132,27 @@ export function TopicQuizModal({
       if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
         const data = (await res.json()) as { questions?: QuizQuestion[] };
         if (data.questions && data.questions.length > 0) {
-          setQuestions(shuffleQuizForAttempt(data.questions, 5));
-          setLoadingQuiz(false);
-          return;
+          generatedQuestions = shuffleQuizForAttempt(data.questions, 5);
         }
       }
     } catch {
       // fall back cleanly to lesson.quizPool
     }
-    setQuestions(shuffleQuizForAttempt(lesson.quizPool, 5));
+
+    const finalQuestions = generatedQuestions || shuffleQuizForAttempt(lesson.quizPool, 5);
+    if (!isMountedRef.current) return;
+
+    setQuestions(finalQuestions);
+    setCurrentIndex(0);
+    setSelectedAnswers({});
+    persistProgress(finalQuestions, 0, {});
     setLoadingQuiz(false);
   }
 
   useEffect(() => {
-    void initializeAttempt();
+    void initializeAttempt(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lesson.id]);
+  }, [lesson.id, scopeId, courseId]);
 
   const currentQuestion = questions[currentIndex];
   const currentSelected = selectedAnswers[currentIndex];
@@ -91,14 +165,20 @@ export function TopicQuizModal({
 
   function handleSelectOption(optIndex: number) {
     if (hasAnsweredCurrent || isFinished) return;
-    setSelectedAnswers((prev) => ({ ...prev, [currentIndex]: optIndex }));
+    const nextAnswers = { ...selectedAnswers, [currentIndex]: optIndex };
+    setSelectedAnswers(nextAnswers);
+    persistProgress(questions, currentIndex, nextAnswers);
   }
 
   function handleNextOrGrade() {
     if (currentIndex + 1 < questions.length) {
-      setCurrentIndex((i) => i + 1);
+      const nextIndex = currentIndex + 1;
+      setCurrentIndex(nextIndex);
+      // Save the new current question immediately so reopening lands here, not on the last submitted question
+      persistProgress(questions, nextIndex, selectedAnswers);
     } else {
       setIsFinished(true);
+      clearProgress();
       const finalArray = questions.map((_, idx) => selectedAnswers[idx] ?? -1);
       const report = gradeQuizAttempt(questions, finalArray, QUIZ_PASS_THRESHOLD);
       const completedAt = new Date().toISOString();
@@ -219,7 +299,7 @@ export function TopicQuizModal({
             <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
               <button
                 type="button"
-                onClick={() => void initializeAttempt()}
+                onClick={() => void initializeAttempt(true)}
                 className="min-h-[44px] px-4 py-2.5 bg-[#182230]/6 text-[#182230] text-sm font-semibold rounded-xl hover:bg-[#182230]/12 transition-colors inline-flex items-center gap-2 cursor-pointer"
               >
                 <RotateCcw className="w-4 h-4" aria-hidden="true" />

@@ -8,6 +8,7 @@ import { onAuthStateChanged, type User } from 'firebase/auth';
 import { BarChart3, BookOpen, LogIn, LogOut, PlusSquare, Shield, User as UserIcon, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import defaultCourseRaw from './data/chemistry2e.json';
+import physicsCourseRaw from './data/collegePhysics2e.json';
 import { AnalyticsView } from './components/AnalyticsView';
 import { AuthModal } from './components/AuthModal';
 import { BounceScreenModal } from './components/BounceScreenModal';
@@ -56,6 +57,14 @@ import {
   pickNextBounceMessage,
 } from './utils/focusLock';
 import {
+  clearCourseSessionArtifacts,
+  loadSavedQuizAttempt,
+  loadSavedStudySession,
+  pickNewerQuizAttempt,
+  resolveRestoredLessonIndex,
+  saveSavedStudySession,
+} from './utils/sessionPersistence';
+import {
   computeLearningMetrics,
   INACTIVITY_TIMEOUT_DAYS,
   isSessionExpired,
@@ -64,15 +73,52 @@ import {
 import type {
   CourseProgress,
   CourseRecord,
+  ExerciseSubmissionRecord,
   FullCourseBundle,
   LessonData,
   LessonQuizResult,
+  SavedQuizAttempt,
 } from './types/course';
 
-const DEFAULT_BUNDLE = defaultCourseRaw as FullCourseBundle;
+const DEFAULT_CHEM_BUNDLE = defaultCourseRaw as FullCourseBundle;
+const DEFAULT_PHYSICS_BUNDLE = physicsCourseRaw as FullCourseBundle;
+const DEFAULT_BUNDLES: FullCourseBundle[] = [DEFAULT_CHEM_BUNDLE, DEFAULT_PHYSICS_BUNDLE];
+const DEFAULT_BUNDLE_IDS = new Set(DEFAULT_BUNDLES.map((b) => b.course.id));
 const GUEST_STORAGE_KEY = 'atomize_guest_state_v1';
-const SAMPLE_DISMISSED_KEY = 'atomize_sample_dismissed_v1';
+const LEGACY_SAMPLE_DISMISSED_KEY = 'atomize_sample_dismissed_v1';
+const DISMISSED_SAMPLES_KEY = 'atomize_dismissed_samples_v1';
 const ATTEMPT_HISTORY_KEY_PREFIX = 'atomize_study_events_v1_';
+
+function loadDismissedDefaultIds(): Set<string> {
+  const dismissed = new Set<string>();
+  try {
+    const raw = localStorage.getItem(DISMISSED_SAMPLES_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        for (const id of parsed) {
+          if (typeof id === 'string') dismissed.add(id);
+        }
+      }
+    }
+    if (localStorage.getItem(LEGACY_SAMPLE_DISMISSED_KEY) === '1') {
+      dismissed.add(DEFAULT_CHEM_BUNDLE.course.id);
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return dismissed;
+}
+
+function addDismissedDefaultId(courseId: string) {
+  try {
+    const dismissed = loadDismissedDefaultIds();
+    dismissed.add(courseId);
+    localStorage.setItem(DISMISSED_SAMPLES_KEY, JSON.stringify(Array.from(dismissed)));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 type ActiveView = 'library' | 'portal' | 'focus' | 'analytics' | 'reader';
 
@@ -96,6 +142,23 @@ function saveAttemptHistory(scopeId: string, events: StudyAttemptEvent[]) {
   } catch {
     // ignore storage errors
   }
+}
+
+function mergeBundledExercises(courseId: string, lessons: LessonData[]): LessonData[] {
+  const matchedBundle = DEFAULT_BUNDLES.find(
+    (b) => courseId === b.course.id || courseId.startsWith(`${b.course.id}-`)
+  );
+  if (!matchedBundle) return lessons;
+  return lessons.map((lesson, idx) => {
+    if (lesson.exercises && lesson.exercises.length > 0) return lesson;
+    const bundled =
+      matchedBundle.lessons.find((bl) => bl.id === lesson.id) ||
+      matchedBundle.lessons[lesson.order ?? idx];
+    if (bundled?.exercises && bundled.exercises.length > 0) {
+      return { ...lesson, exercises: bundled.exercises };
+    }
+    return lesson;
+  });
 }
 
 function loadGuestState(): {
@@ -133,9 +196,15 @@ function StudyApp() {
 
   const [view, setView] = useState<ActiveView>('library');
   const [loadingCourses, setLoadingCourses] = useState(true);
-  const [courses, setCourses] = useState<CourseRecord[]>([DEFAULT_BUNDLE.course]);
-  const [lessonsByCourse, setLessonsByCourse] = useState<Record<string, LessonData[]>>({
-    [DEFAULT_BUNDLE.course.id]: DEFAULT_BUNDLE.lessons,
+  const [courses, setCourses] = useState<CourseRecord[]>(() =>
+    DEFAULT_BUNDLES.map((b) => b.course)
+  );
+  const [lessonsByCourse, setLessonsByCourse] = useState<Record<string, LessonData[]>>(() => {
+    const initial: Record<string, LessonData[]> = {};
+    for (const b of DEFAULT_BUNDLES) {
+      initial[b.course.id] = b.lessons;
+    }
+    return initial;
   });
   const [progressMap, setProgressMap] = useState<Record<string, CourseProgress>>({});
   const [extraGuestCourses, setExtraGuestCourses] = useState<FullCourseBundle[]>([]);
@@ -143,7 +212,7 @@ function StudyApp() {
     loadAttemptHistory('guest')
   );
 
-  const [activeCourseId, setActiveCourseId] = useState<string>(DEFAULT_BUNDLE.course.id);
+  const [activeCourseId, setActiveCourseId] = useState<string>(DEFAULT_CHEM_BUNDLE.course.id);
   const [loadingActiveLessons, setLoadingActiveLessons] = useState(false);
   const [activeLessonIndex, setActiveLessonIndex] = useState(0);
   const [quizLesson, setQuizLesson] = useState<LessonData | null>(null);
@@ -167,6 +236,22 @@ function StudyApp() {
   } | null>(null);
   const [clockTick, setClockTick] = useState(() => Date.now());
   const lastActivityWriteRef = useRef<number>(0);
+  const restoredScopeRef = useRef<string | null>(null);
+  const progressMapRef = useRef<Record<string, CourseProgress>>({});
+  const userRef = useRef<User | null>(null);
+  const extraGuestCoursesRef = useRef<FullCourseBundle[]>([]);
+
+  useEffect(() => {
+    progressMapRef.current = progressMap;
+  }, [progressMap]);
+
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
+
+  useEffect(() => {
+    extraGuestCoursesRef.current = extraGuestCourses;
+  }, [extraGuestCourses]);
 
   useEffect(() => {
     if (Capacitor.isNativePlatform()) {
@@ -202,6 +287,10 @@ function StudyApp() {
       setAttemptHistory(loadAttemptHistory(scopeId));
       setFocusLockState(loadFocusLockState(scopeId));
 
+      const params = new URLSearchParams(window.location.search);
+      const hasQueryOverride = params.get('autostart') === '1' || Boolean(params.get('bounce'));
+      const savedSession = !hasQueryOverride ? loadSavedStudySession(scopeId) : null;
+
       if (nextUser) {
         setLoadingCourses(true);
         try {
@@ -211,42 +300,152 @@ function StudyApp() {
             fetchUserProgressMap(nextUser.uid),
           ]);
 
-          let finalCourses = cloudCourses;
-          const sampleDismissed = localStorage.getItem(SAMPLE_DISMISSED_KEY) === '1';
-          if (cloudCourses.length === 0 && !sampleDismissed) {
-            const defaultRec = await ensureDefaultCourseInFirestore(nextUser.uid, DEFAULT_BUNDLE);
-            finalCourses = [defaultRec];
-            setLessonsByCourse((prev) => ({
-              ...prev,
-              [defaultRec.id]: DEFAULT_BUNDLE.lessons,
-            }));
+          let finalCourses = [...cloudCourses];
+          const dismissed = loadDismissedDefaultIds();
+          const newLessons: Record<string, LessonData[]> = {};
+
+          for (const bundle of DEFAULT_BUNDLES) {
+            if (dismissed.has(bundle.course.id)) continue;
+            const alreadyExists = finalCourses.some(
+              (c) => c.id === bundle.course.id || c.id.startsWith(`${bundle.course.id}-`)
+            );
+            if (!alreadyExists) {
+              const ensured = await ensureDefaultCourseInFirestore(nextUser.uid, bundle);
+              finalCourses = [...finalCourses, ensured];
+              newLessons[ensured.id] = bundle.lessons;
+            }
           }
 
+          let restoredCourseId = finalCourses[0]?.id || '';
+          let restoredLessonIdx = 0;
+          let restoredView: ActiveView = 'library';
+          let restoredQuizLesson: LessonData | null = null;
+
+          if (savedSession) {
+            if (
+              savedSession.courseId &&
+              finalCourses.some((c) => c.id === savedSession.courseId)
+            ) {
+              restoredCourseId = savedSession.courseId;
+            }
+            if (savedSession.view === 'reader' && restoredCourseId) {
+              restoredView = 'reader';
+              let targetLessons = newLessons[restoredCourseId] || lessonsByCourse[restoredCourseId];
+              if (!targetLessons) {
+                const fetched = await fetchCourseLessonsFromFirestore(restoredCourseId, nextUser.uid);
+                targetLessons = mergeBundledExercises(restoredCourseId, fetched);
+                newLessons[restoredCourseId] = targetLessons;
+              } else {
+                targetLessons = mergeBundledExercises(restoredCourseId, targetLessons);
+                newLessons[restoredCourseId] = targetLessons;
+              }
+              const prog = cloudProgress[restoredCourseId];
+              restoredLessonIdx = resolveRestoredLessonIndex({
+                savedLessonId: savedSession.lessonId || prog?.currentLessonId,
+                savedLessonIndex: savedSession.lessonIndex,
+                lessons: targetLessons,
+                completedLessonIds: prog?.completedLessonIds || [],
+              });
+              if (savedSession.activeQuizLessonId) {
+                const candidateLesson = targetLessons.find(
+                  (l) => l.id === savedSession.activeQuizLessonId
+                );
+                if (candidateLesson) {
+                  const resumable = pickNewerQuizAttempt(
+                    loadSavedQuizAttempt(scopeId, restoredCourseId, candidateLesson.id),
+                    prog?.quizDrafts?.[candidateLesson.id] ?? null
+                  );
+                  if (resumable) {
+                    restoredQuizLesson = candidateLesson;
+                  }
+                }
+              }
+            } else {
+              restoredView = savedSession.view;
+            }
+          }
+
+          if (Object.keys(newLessons).length > 0) {
+            setLessonsByCourse((prev) => ({ ...prev, ...newLessons }));
+          }
+
+          progressMapRef.current = cloudProgress;
           setCourses(finalCourses);
           setProgressMap(cloudProgress);
-          setActiveCourseId((cur) =>
-            finalCourses.some((c) => c.id === cur) ? cur : (finalCourses[0]?.id || '')
-          );
+          setActiveCourseId(restoredCourseId);
+          setActiveLessonIndex(restoredLessonIdx);
+          if (!hasQueryOverride && savedSession) {
+            setView(restoredView);
+            setQuizLesson(restoredQuizLesson);
+          }
+          restoredScopeRef.current = scopeId;
         } finally {
           setLoadingCourses(false);
         }
       } else {
         const guest = loadGuestState();
-        const sampleDismissed = localStorage.getItem(SAMPLE_DISMISSED_KEY) === '1';
-        const allBundles = sampleDismissed
-          ? guest.extraCourses
-          : [DEFAULT_BUNDLE, ...guest.extraCourses];
+        const dismissed = loadDismissedDefaultIds();
+        const activeDefaults = DEFAULT_BUNDLES.filter((b) => !dismissed.has(b.course.id));
+        const allBundles = [...activeDefaults, ...guest.extraCourses];
         setCourses(allBundles.map((b) => b.course));
         const map: Record<string, LessonData[]> = {};
         for (const b of allBundles) {
           map[b.course.id] = b.lessons;
         }
+
+        let restoredCourseId = allBundles[0]?.course.id || '';
+        let restoredLessonIdx = 0;
+        let restoredView: ActiveView = 'library';
+        let restoredQuizLesson: LessonData | null = null;
+
+        if (savedSession) {
+          if (
+            savedSession.courseId &&
+            allBundles.some((b) => b.course.id === savedSession.courseId)
+          ) {
+            restoredCourseId = savedSession.courseId;
+          }
+          if (savedSession.view === 'reader' && restoredCourseId) {
+            restoredView = 'reader';
+            const targetLessons = map[restoredCourseId] || [];
+            const prog = guest.progressMap[restoredCourseId];
+            restoredLessonIdx = resolveRestoredLessonIndex({
+              savedLessonId: savedSession.lessonId || prog?.currentLessonId,
+              savedLessonIndex: savedSession.lessonIndex,
+              lessons: targetLessons,
+              completedLessonIds: prog?.completedLessonIds || [],
+            });
+            if (savedSession.activeQuizLessonId) {
+              const candidateLesson = targetLessons.find(
+                (l) => l.id === savedSession.activeQuizLessonId
+              );
+              if (candidateLesson) {
+                const resumable = pickNewerQuizAttempt(
+                  loadSavedQuizAttempt(scopeId, restoredCourseId, candidateLesson.id),
+                  prog?.quizDrafts?.[candidateLesson.id] ?? null
+                );
+                if (resumable) {
+                  restoredQuizLesson = candidateLesson;
+                }
+              }
+            }
+          } else {
+            restoredView = savedSession.view;
+          }
+        }
+
+        extraGuestCoursesRef.current = guest.extraCourses;
+        progressMapRef.current = guest.progressMap;
         setExtraGuestCourses(guest.extraCourses);
         setLessonsByCourse(map);
         setProgressMap(guest.progressMap);
-        setActiveCourseId((cur) =>
-          allBundles.some((b) => b.course.id === cur) ? cur : (allBundles[0]?.course.id || '')
-        );
+        setActiveCourseId(restoredCourseId);
+        setActiveLessonIndex(restoredLessonIdx);
+        if (!hasQueryOverride && savedSession) {
+          setView(restoredView);
+          setQuizLesson(restoredQuizLesson);
+        }
+        restoredScopeRef.current = scopeId;
         setLoadingCourses(false);
       }
     });
@@ -377,6 +576,30 @@ function StudyApp() {
     );
   }, [activeCourse, activeLessons, progressMap]);
 
+  // Automatically save the user's current screen, course, lesson, and open quiz
+  useEffect(() => {
+    const scopeId = user?.uid || 'guest';
+    if (!authReady || loadingCourses || restoredScopeRef.current !== scopeId) return;
+    const currentLesson = activeLessons[activeLessonIndex];
+    saveSavedStudySession(scopeId, {
+      view,
+      courseId: activeCourse?.id || activeCourseId,
+      lessonId: currentLesson?.id || '',
+      lessonIndex: activeLessonIndex,
+      activeQuizLessonId: quizLesson?.id || null,
+    });
+  }, [
+    authReady,
+    loadingCourses,
+    user?.uid,
+    view,
+    activeCourse?.id,
+    activeCourseId,
+    activeLessons,
+    activeLessonIndex,
+    quizLesson?.id,
+  ]);
+
   const nextRequiredLessonTitle = useMemo(() => {
     if (activeLessons.length === 0) return activeCourse?.title || 'Your first lesson';
     const nextUncompleted = activeLessons.find(
@@ -486,22 +709,62 @@ function StudyApp() {
     if (!lessons && user) {
       setLoadingActiveLessons(true);
       try {
-        lessons = await fetchCourseLessonsFromFirestore(courseId, user.uid);
+        const fetched = await fetchCourseLessonsFromFirestore(courseId, user.uid);
+        lessons = mergeBundledExercises(courseId, fetched);
         setLessonsByCourse((prev) => ({ ...prev, [courseId]: lessons }));
       } finally {
         setLoadingActiveLessons(false);
       }
+    } else if (lessons) {
+      lessons = mergeBundledExercises(courseId, lessons);
     }
 
-    const prog = progressMap[courseId];
+    const prog = progressMapRef.current[courseId];
     const targetList = lessons || [];
-    if (prog && targetList.length > 0) {
-      const firstUncompleted = targetList.findIndex(
-        (l) => !prog.completedLessonIds.includes(l.id)
-      );
-      setActiveLessonIndex(firstUncompleted >= 0 ? firstUncompleted : 0);
+    const resumedIdx = resolveRestoredLessonIndex({
+      savedLessonId: prog?.currentLessonId,
+      lessons: targetList,
+      completedLessonIds: prog?.completedLessonIds || [],
+    });
+    setActiveLessonIndex(resumedIdx);
+    const resumedLesson = targetList[resumedIdx];
+    if (resumedLesson) {
+      void persistCourseProgress(courseId, (prev) => ({
+        ...prev,
+        currentLessonId: resumedLesson.id,
+      }));
+    }
+  }
+
+  async function persistCourseProgress(
+    courseId: string,
+    updater: (prev: CourseProgress) => CourseProgress
+  ) {
+    if (!courseId) return;
+    const existing = progressMapRef.current[courseId] || {
+      courseId,
+      completedLessonIds: [],
+      quizResults: {},
+      currentLessonId: lessonsByCourse[courseId]?.[0]?.id || '',
+      updatedAt: new Date().toISOString(),
+    };
+    const updated: CourseProgress = {
+      ...updater(existing),
+      courseId,
+      updatedAt: new Date().toISOString(),
+    };
+    const nextMap = {
+      ...progressMapRef.current,
+      [courseId]: updated,
+    };
+    progressMapRef.current = nextMap;
+    setProgressMap(nextMap);
+
+    const currentUser = userRef.current;
+    if (currentUser) {
+      await saveUserProgressToFirestore(currentUser.uid, updated).catch(() => {});
     } else {
-      setActiveLessonIndex(0);
+      saveGuestState(extraGuestCoursesRef.current, nextMap);
     }
   }
 
@@ -511,13 +774,14 @@ function StudyApp() {
   }
 
   async function handleDeleteCourse(courseId: string) {
-    if (courseId.startsWith('openstax-chemistry-2e')) {
-      try {
-        localStorage.setItem(SAMPLE_DISMISSED_KEY, '1');
-      } catch {
-        // ignore storage errors
+    for (const baseId of DEFAULT_BUNDLE_IDS) {
+      if (courseId === baseId || courseId.startsWith(`${baseId}-`)) {
+        addDismissedDefaultId(baseId);
       }
     }
+
+    const scopeId = user?.uid || 'guest';
+    clearCourseSessionArtifacts(scopeId, courseId, lessonsByCourse[courseId] || []);
 
     const remaining = courses.filter((c) => c.id !== courseId);
     setCourses(remaining);
@@ -526,13 +790,13 @@ function StudyApp() {
       delete next[courseId];
       return next;
     });
-    setProgressMap((prev) => {
-      const next = { ...prev };
-      delete next[courseId];
-      return next;
-    });
+    const nextProgressMap = { ...progressMapRef.current };
+    delete nextProgressMap[courseId];
+    progressMapRef.current = nextProgressMap;
+    setProgressMap(nextProgressMap);
     if (activeCourseId === courseId) {
       setActiveCourseId(remaining[0]?.id || '');
+      setQuizLesson(null);
       if (view === 'reader') setView('library');
     }
 
@@ -606,37 +870,27 @@ function StudyApp() {
   async function handlePassQuiz(result: LessonQuizResult, moveNext: boolean) {
     if (!activeCourse || !quizLesson) return;
 
-    const existingCompleted = activeProgress.completedLessonIds;
-    const nextCompleted = existingCompleted.includes(quizLesson.id)
-      ? existingCompleted
-      : [...existingCompleted, quizLesson.id];
-
     const nextIdx = activeLessonIndex + 1;
     const nextLessonId =
       moveNext && activeLessons[nextIdx] ? activeLessons[nextIdx].id : quizLesson.id;
 
-    const updatedProgress: CourseProgress = {
-      courseId: activeCourse.id,
-      completedLessonIds: nextCompleted,
-      quizResults: {
-        ...activeProgress.quizResults,
-        [quizLesson.id]: result,
-      },
-      currentLessonId: nextLessonId,
-      updatedAt: new Date().toISOString(),
-    };
-
-    const nextMap = {
-      ...progressMap,
-      [activeCourse.id]: updatedProgress,
-    };
-    setProgressMap(nextMap);
-
-    if (user) {
-      await saveUserProgressToFirestore(user.uid, updatedProgress);
-    } else {
-      saveGuestState(extraGuestCourses, nextMap);
-    }
+    await persistCourseProgress(activeCourse.id, (prev) => {
+      const nextCompleted = prev.completedLessonIds.includes(quizLesson.id)
+        ? prev.completedLessonIds
+        : [...prev.completedLessonIds, quizLesson.id];
+      const nextDrafts = { ...(prev.quizDrafts || {}) };
+      delete nextDrafts[quizLesson.id];
+      return {
+        ...prev,
+        completedLessonIds: nextCompleted,
+        quizResults: {
+          ...prev.quizResults,
+          [quizLesson.id]: result,
+        },
+        quizDrafts: nextDrafts,
+        currentLessonId: nextLessonId,
+      };
+    });
 
     if (result.passed && result.percentage >= 70) {
       const scopeId = user?.uid || 'guest';
@@ -661,6 +915,64 @@ function StudyApp() {
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
     }
+  }
+
+  function handleSaveExerciseSubmission(
+    lessonId: string,
+    record: ExerciseSubmissionRecord
+  ) {
+    if (!activeCourse) return;
+    void persistCourseProgress(activeCourse.id, (prev) => {
+      const existingLessonSubs = prev.exerciseSubmissions?.[lessonId] || {};
+      return {
+        ...prev,
+        currentLessonId: lessonId,
+        exerciseSubmissions: {
+          ...(prev.exerciseSubmissions || {}),
+          [lessonId]: {
+            ...existingLessonSubs,
+            [record.exerciseId]: record,
+          },
+        },
+      };
+    });
+  }
+
+  function handleSaveExercisePosition(lessonId: string, index: number) {
+    if (!activeCourse) return;
+    void persistCourseProgress(activeCourse.id, (prev) => ({
+      ...prev,
+      currentLessonId: lessonId,
+      exercisePositions: {
+        ...(prev.exercisePositions || {}),
+        [lessonId]: Math.max(0, Math.floor(index)),
+      },
+    }));
+  }
+
+  function handleSaveQuizDraft(attempt: SavedQuizAttempt) {
+    if (!activeCourse) return;
+    void persistCourseProgress(activeCourse.id, (prev) => ({
+      ...prev,
+      currentLessonId: attempt.lessonId,
+      quizDrafts: {
+        ...(prev.quizDrafts || {}),
+        [attempt.lessonId]: attempt,
+      },
+    }));
+  }
+
+  function handleClearQuizDraft(lessonId: string) {
+    if (!activeCourse) return;
+    void persistCourseProgress(activeCourse.id, (prev) => {
+      if (!prev.quizDrafts || !(lessonId in prev.quizDrafts)) return prev;
+      const nextDrafts = { ...prev.quizDrafts };
+      delete nextDrafts[lessonId];
+      return {
+        ...prev,
+        quizDrafts: nextDrafts,
+      };
+    });
   }
 
   return (
@@ -863,6 +1175,7 @@ function StudyApp() {
 
         {view === 'reader' && activeCourse && (
           <LessonReader
+            scopeId={user?.uid || 'guest'}
             course={activeCourse}
             lessons={activeLessons}
             loadingLessons={loadingActiveLessons}
@@ -870,9 +1183,18 @@ function StudyApp() {
             progress={activeProgress}
             onSelectLesson={(idx) => {
               setActiveLessonIndex(idx);
+              const chosen = activeLessons[idx];
+              if (chosen) {
+                void persistCourseProgress(activeCourse.id, (prev) => ({
+                  ...prev,
+                  currentLessonId: chosen.id,
+                }));
+              }
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             onStartQuiz={(lesson) => setQuizLesson(lesson)}
+            onSaveExercisePosition={handleSaveExercisePosition}
+            onSaveExerciseSubmission={handleSaveExerciseSubmission}
             onBackToLibrary={() => setView('library')}
           />
         )}
@@ -967,10 +1289,15 @@ function StudyApp() {
       )}
 
       {/* Randomized Topic Mastery Quiz Modal */}
-      {quizLesson && (
+      {quizLesson && activeCourse && (
         <TopicQuizModal
+          scopeId={user?.uid || 'guest'}
+          courseId={activeCourse.id}
           lesson={quizLesson}
+          savedAttempt={activeProgress.quizDrafts?.[quizLesson.id] ?? null}
           hasNextLesson={activeLessonIndex + 1 < activeLessons.length}
+          onSaveAttempt={handleSaveQuizDraft}
+          onClearAttempt={handleClearQuizDraft}
           onRecordAttempt={handleRecordQuizAttempt}
           onPassAndContinue={(result, moveNext) => void handlePassQuiz(result, moveNext)}
           onClose={() => setQuizLesson(null)}

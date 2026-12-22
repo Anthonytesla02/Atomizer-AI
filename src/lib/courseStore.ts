@@ -55,8 +55,8 @@ export async function syncUserProfile(user: User): Promise<void> {
   }
 }
 
-export function getUserDefaultCourseId(uid: string): string {
-  return sanitizeDocId(`openstax-chemistry-2e-${uid.slice(0, 12)}`, 'openstax-chemistry-2e');
+export function getUserDefaultCourseId(uid: string, baseId = 'openstax-chemistry-2e'): string {
+  return sanitizeDocId(`${baseId}-${uid.slice(0, 12)}`, baseId);
 }
 
 export async function saveCourseBundleToFirestore(
@@ -114,6 +114,9 @@ export async function saveCourseBundleToFirestore(
       if (lesson.fullPageImageUrl) {
         lessonPayload.fullPageImageUrl = lesson.fullPageImageUrl.slice(0, 500);
       }
+      if (lesson.exercises && lesson.exercises.length > 0) {
+        lessonPayload.exercises = lesson.exercises.slice(0, 80);
+      }
       batch.set(lessonRef, lessonPayload);
     }
 
@@ -136,7 +139,7 @@ export async function ensureDefaultCourseInFirestore(
   uid: string,
   defaultBundle: FullCourseBundle
 ): Promise<CourseRecord> {
-  const courseId = getUserDefaultCourseId(uid);
+  const courseId = getUserDefaultCourseId(uid, defaultBundle.course.id);
   const path = `courses/${courseId}`;
   try {
     const snap = await getDoc(doc(db, 'courses', courseId));
@@ -234,6 +237,7 @@ export async function fetchCourseLessonsFromFirestore(
         learningObjectives: (data.learningObjectives as string[]) || [],
         chunks: (data.chunks as LessonData['chunks']) || [],
         quizPool: (data.quizPool as LessonData['quizPool']) || [],
+        ...(Array.isArray(data.exercises) ? { exercises: data.exercises as LessonData['exercises'] } : {}),
       };
     });
     return list.sort((a, b) => a.order - b.order);
@@ -254,6 +258,12 @@ export async function fetchUserProgressMap(uid: string): Promise<Record<string, 
         courseId,
         completedLessonIds: (data.completedLessonIds as string[]) || [],
         quizResults: (data.quizResults as CourseProgress['quizResults']) || {},
+        exerciseSubmissions:
+          (data.exerciseSubmissions as CourseProgress['exerciseSubmissions']) || {},
+        exercisePositions:
+          (data.exercisePositions as CourseProgress['exercisePositions']) || {},
+        quizDrafts:
+          (data.quizDrafts as CourseProgress['quizDrafts']) || {},
         currentLessonId: String(data.currentLessonId || ''),
         updatedAt: new Date().toISOString(),
       };
@@ -277,6 +287,9 @@ export async function saveUserProgressToFirestore(
       ownerId: uid,
       completedLessonIds: progress.completedLessonIds,
       quizResults: progress.quizResults,
+      ...(progress.exerciseSubmissions ? { exerciseSubmissions: progress.exerciseSubmissions } : {}),
+      ...(progress.exercisePositions ? { exercisePositions: progress.exercisePositions } : {}),
+      ...(progress.quizDrafts ? { quizDrafts: progress.quizDrafts } : {}),
       currentLessonId: progress.currentLessonId,
       updatedAt: serverTimestamp(),
     });

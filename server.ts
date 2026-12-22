@@ -4,6 +4,7 @@ import path from 'node:path';
 import express from 'express';
 import multer from 'multer';
 import { createServer as createViteServer } from 'vite';
+import { gradeExerciseAnswer } from './server/exerciseGrader.ts';
 import {
   generateFreshQuizWithGemini,
   processOpenStaxLink,
@@ -150,6 +151,26 @@ app.post('/api/quiz/generate', async (req, res) => {
     fallbackPool,
   });
   res.json({ questions });
+});
+
+app.post('/api/exercises/grade', async (req, res) => {
+  const question = String(req.body?.question || '').trim().slice(0, 4000);
+  const referenceAnswer = String(req.body?.referenceAnswer || '').trim().slice(0, 4000);
+  const userAnswer = String(req.body?.userAnswer || '').trim().slice(0, 4000);
+  const kind = String(req.body?.kind || 'exercise').trim().slice(0, 40);
+
+  if (!question || !referenceAnswer) {
+    res.status(400).json({ error: 'Question and reference answer are required.' });
+    return;
+  }
+
+  const result = await gradeExerciseAnswer({
+    question,
+    referenceAnswer,
+    userAnswer,
+    kind,
+  });
+  res.json(result);
 });
 
 async function startServer() {

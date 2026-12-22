@@ -166,7 +166,8 @@
           "correctIndex": 3,
           "explanation": "Cooking eggs, making coffee, and toasting bread all involve chemical processes."
         }
-      ]
+      ],
+      "exercises": []
     },
     {
       "id": "02-1-1-chemistry-in-context",
@@ -330,6 +331,64 @@
           ],
           "correctIndex": 0,
           "explanation": "The symbolic domain contains the specialized language used to represent components, including chemical symbols, formulas, equations, and graphs."
+        }
+      ],
+      "exercises": [
+        {
+          "id": "exercise-1-1-1-987968",
+          "number": "1",
+          "kind": "exercise",
+          "prompt": "Explain how you could experimentally determine whether the outside temperature is higher or lower than 0 °C (32 °F) without using a thermometer.",
+          "referenceAnswer": "Place a glass of water outside. It will freeze if the temperature is below 0 °C.",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-1-2-595424",
+          "number": "2",
+          "kind": "exercise",
+          "prompt": "Identify each of the following statements as being most similar to a hypothesis, a law, or a theory. Explain your reasoning.\n\n(a) Falling barometric pressure precedes the onset of bad weather.\n\n(b) All life on earth has evolved from a common, primitive organism through the process of natural selection.\n\n(c) My truck’s gas mileage has dropped significantly, probably because it’s due for a tune-up.",
+          "referenceAnswer": "(a) Law; it describes a consistently observed relationship between barometric pressure and weather without explaining why. (b) Theory; it is a well-substantiated, comprehensive, testable explanation of a broad range of natural phenomena. (c) Hypothesis; it is a tentative, testable explanation for a specific observation that requires further investigation.",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-1-3-309200",
+          "number": "3",
+          "kind": "exercise",
+          "prompt": "Identify each of the following statements as being most similar to a hypothesis, a law, or a theory. Explain your reasoning.\n\n(a) The pressure of a sample of gas is directly proportional to the temperature of the gas.\n\n(b) Matter consists of tiny particles that can combine in specific ratios to form substances with specific properties.\n\n(c) At a higher temperature, solids (such as salt or sugar) will dissolve better in water.",
+          "referenceAnswer": "(a) law (states a consistently observed phenomenon, can be used for prediction); (b) theory (a widely accepted explanation of the behavior of matter); (c) hypothesis (a tentative explanation, can be investigated by experimentation)",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-1-4-468592",
+          "number": "4",
+          "kind": "exercise",
+          "prompt": "Identify each of the underlined items as a part of either the macroscopic domain, the microscopic domain, or the symbolic domain of chemistry. For any in the symbolic domain, indicate whether they are symbols for a macroscopic or a microscopic feature.\n\n(a) The mass of a lead pipe is 14 lb.\n\n(b) The mass of a certain chlorine atom is 35 amu.\n\n(c) A bottle with a label that reads Al contains aluminum metal.\n\n(d) Al is the symbol for an aluminum atom.",
+          "referenceAnswer": "(a) Macroscopic domain; it deals with large-scale properties that can be sensed directly. (b) Microscopic domain; it deals with individual atoms that must be imagined. (c) Symbolic domain (Al is a symbol for a macroscopic feature, aluminum metal). (d) Symbolic domain (Al is a symbol for a microscopic feature, an aluminum atom).",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-1-5-489232",
+          "number": "5",
+          "kind": "exercise",
+          "prompt": "Identify each of the underlined items as a part of either the macroscopic domain, the microscopic domain, or the symbolic domain of chemistry. For those in the symbolic domain, indicate whether they are symbols for a macroscopic or a microscopic feature.\n\n(a) A certain molecule contains one H atom and one Cl atom.\n\n(b) Copper wire has a density of about 8 g/cm³.\n\n(c) The bottle contains 15 grams of Ni powder.\n\n(d) A sulfur molecule is composed of eight sulfur atoms.",
+          "referenceAnswer": "(a) symbolic, microscopic; (b) macroscopic; (c) symbolic, macroscopic; (d) microscopic",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-1-6-505632",
+          "number": "6",
+          "kind": "exercise",
+          "prompt": "According to one theory, the pressure of a gas increases as its volume decreases because the molecules in the gas have to move a shorter distance to hit the walls of the container. Does this theory follow a macroscopic or microscopic description of chemical behavior? Explain your answer.",
+          "referenceAnswer": "This theory follows a microscopic description because it explains the macroscopic property of pressure in terms of the behavior of individual gas molecules (particles) within the container.",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-1-7-361152",
+          "number": "7",
+          "kind": "exercise",
+          "prompt": "The amount of heat required to melt 2 lbs of ice is twice the amount of heat required to melt 1 lb of ice. Is this observation a macroscopic or microscopic description of chemical behavior? Explain your answer.",
+          "referenceAnswer": "Macroscopic. The heat required is determined from macroscopic properties.",
+          "answerSource": "openstax"
         }
       ]
     },
@@ -550,6 +609,152 @@
           "correctIndex": 1,
           "explanation": "A sports drink is a homogeneous mixture, also known as a solution, because its composition is uniform throughout."
         }
+      ],
+      "exercises": [
+        {
+          "id": "exercise-1-2-8-837632",
+          "number": "8",
+          "kind": "exercise",
+          "prompt": "Why is an object’s mass, rather than its weight, used to indicate the amount of matter it contains?",
+          "referenceAnswer": "Mass is used because it is an intrinsic property of an object that represents the total amount of matter it contains and is constant regardless of location. Weight, on the other hand, depends on the force of gravity acting on the object and varies depending on where the object is measured in the universe.",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-2-9-841840",
+          "number": "9",
+          "kind": "exercise",
+          "prompt": "What properties distinguish solids from liquids? Liquids from gases? Solids from gases?",
+          "referenceAnswer": "Liquids can change their shape (flow); solids can’t. Gases can undergo large volume changes as pressure changes; liquids do not. Gases flow and change volume; solids do not.",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-2-10-164608",
+          "number": "10",
+          "kind": "exercise",
+          "prompt": "How does a heterogeneous mixture differ from a homogeneous mixture? How are they similar?",
+          "referenceAnswer": "A homogeneous mixture has a uniform composition throughout its phases and appears visually the same everywhere, whereas a heterogeneous mixture has a composition that varies from point to point. They are similar in that both are physical combinations of two or more types of matter that can retain their chemical identities.",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-2-11-248192",
+          "number": "11",
+          "kind": "exercise",
+          "prompt": "How does a homogeneous mixture differ from a pure substance? How are they similar?",
+          "referenceAnswer": "The mixture can have a variety of compositions; a pure substance has a definite composition. Both have the same composition from point to point.",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-2-12-683040",
+          "number": "12",
+          "kind": "exercise",
+          "prompt": "How does an element differ from a compound? How are they similar?",
+          "referenceAnswer": "An element is a pure substance that cannot be broken down into simpler chemical substances by chemical changes, whereas a compound consists of two or more elements chemically combined in fixed proportions and can be broken down by chemical changes. They are both pure substances with constant chemical composition.",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-2-13-556656",
+          "number": "13",
+          "kind": "exercise",
+          "prompt": "How do molecules of elements and molecules of compounds differ? In what ways are they similar?",
+          "referenceAnswer": "Molecules of elements contain only one type of atom; molecules of compounds contain two or more types of atoms. They are similar in that both are comprised of two or more atoms chemically bonded together.",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-2-14-578096",
+          "number": "14",
+          "kind": "exercise",
+          "prompt": "How does an atom differ from a molecule? In what ways are they similar?",
+          "referenceAnswer": "An atom is the smallest particle of an element that has all the chemical properties of that element, whereas a molecule consists of two or more atoms chemically bonded together. They are similar in that both are fundamental building blocks of matter.",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-2-15-351120",
+          "number": "15",
+          "kind": "exercise",
+          "prompt": "Many of the items you purchase are mixtures of pure compounds. Select three of these commercial products and prepare a list of the ingredients that are pure compounds.",
+          "referenceAnswer": "Answers will vary. Sample answer: Gatorade contains water, sugar, dextrose, citric acid, salt, sodium chloride, monopotassium phosphate, and sucrose acetate isobutyrate.",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-2-16-722240",
+          "number": "16",
+          "kind": "exercise",
+          "prompt": "Classify each of the following as an element, a compound, or a mixture:\n\n(a) copper\n\n(b) water\n\n(c) nitrogen\n\n(d) sulfur\n\n(e) air\n\n(f) sucrose\n\n(g) a substance composed of molecules each of which contains two iodine atoms\n\n(h) gasoline",
+          "referenceAnswer": "(a) element; (b) compound; (c) element; (d) element; (e) mixture; (f) compound; (g) element; (h) mixture.",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-2-17-896512",
+          "number": "17",
+          "kind": "exercise",
+          "prompt": "Classify each of the following as an element, a compound, or a mixture:\n\n(a) iron\n\n(b) oxygen\n\n(c) mercury oxide\n\n(d) pancake syrup\n\n(e) carbon dioxide\n\n(f) a substance composed of molecules each of which contains one hydrogen atom and one chlorine atom\n\n(g) baking soda\n\n(h) baking powder",
+          "referenceAnswer": "(a) element; (b) element; (c) compound; (d) mixture; (e) compound; (f) compound; (g) compound; (h) mixture",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-2-18-131712",
+          "number": "18",
+          "kind": "exercise",
+          "prompt": "A sulfur atom and a sulfur molecule are not identical. What is the difference?",
+          "referenceAnswer": "A sulfur atom consists of a single sulfur atom (S), whereas a sulfur molecule consists of multiple sulfur atoms chemically bonded together (typically eight atoms, S8).",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-2-19-551280",
+          "number": "19",
+          "kind": "exercise",
+          "prompt": "How are the molecules in oxygen gas, the molecules in hydrogen gas, and water molecules similar? How do they differ?",
+          "referenceAnswer": "In each case, a molecule consists of two or more combined atoms. They differ in that the types of atoms change from one substance to the next.",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-2-20-444768",
+          "number": "20",
+          "kind": "exercise",
+          "prompt": "Why are astronauts in space said to be “weightless,” but not “massless”?",
+          "referenceAnswer": "Astronauts are weightless because they are in a state of continuous free-fall in orbit, meaning the gravitational pull is not experienced as a contact force against a surface. However, they are not massless because they still possess the same amount of matter, inertia, and volume as they did on Earth.",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-2-21-582272",
+          "number": "21",
+          "kind": "exercise",
+          "prompt": "Prepare a list of the principal chemicals consumed and produced during the operation of an automobile.",
+          "referenceAnswer": "Gasoline (a mixture of compounds), oxygen, and to a lesser extent, nitrogen are consumed. Carbon dioxide and water are the principal products. Carbon monoxide and nitrogen oxides are produced in lesser amounts.",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-2-22-469360",
+          "number": "22",
+          "kind": "exercise",
+          "prompt": "Matter is everywhere around us. Make a list by name of fifteen different kinds of matter that you encounter every day. Your list should include (and label at least one example of each) the following: a solid, a liquid, a gas, an element, a compound, a homogenous mixture, a heterogeneous mixture, and a pure substance.",
+          "referenceAnswer": "1. Water (liquid, compound, pure substance), 2. Table salt (solid, compound, pure substance), 3. Air (gas, homogeneous mixture), 4. Iron nail (solid, element, pure substance), 5. Granite (solid, heterogeneous mixture), 6. Sugar, 7. Milk, 8. Vinegar, 9. Carbon dioxide, 10. Gold ring, 11. Brass, 12. Orange juice with pulp, 13. Wood, 14. Baking soda, 15. Helium.",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-2-23-429552",
+          "number": "23",
+          "kind": "exercise",
+          "prompt": "When elemental iron corrodes it combines with oxygen in the air to ultimately form red brown iron(III) oxide called rust. (a) If a shiny iron nail with an initial mass of 23.2 g is weighed after being coated in a layer of rust, would you expect the mass to have increased, decreased, or remained the same? Explain. (b) If the mass of the iron nail increases to 24.1 g, what mass of oxygen combined with the iron?",
+          "referenceAnswer": "(a) Increased as it would have combined with oxygen in the air thus increasing the amount of matter and therefore the mass. (b) 0.9 g",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-2-24-546416",
+          "number": "24",
+          "kind": "exercise",
+          "prompt": "As stated in the text, convincing examples that demonstrate the law of conservation of matter outside of the laboratory are few and far between. Indicate whether the mass would increase, decrease, or stay the same for the following scenarios where chemical reactions take place:\n\n(a) Exactly one pound of bread dough is placed in a baking tin. The dough is cooked in an oven at 350 °F releasing a wonderful aroma of freshly baked bread during the cooking process. Is the mass of the baked loaf less than, greater than, or the same as the one pound of original dough? Explain.\n\n(b) When magnesium burns in air a white flaky ash of magnesium oxide is produced. Is the mass of magnesium oxide less than, greater than, or the same as the original piece of magnesium? Explain.\n\n(c) Antoine Lavoisier, the French scientist credited with first stating the law of conservation of matter, heated a mixture of tin and air in a sealed flask to produce tin oxide. Did the mass of the sealed flask and contents decrease, increase, or remain the same after the heating?",
+          "referenceAnswer": "(a) Less than; matter (in the form of water vapor, carbon dioxide, and volatile aromatic compounds) escapes into the air during baking, so the total mass decreases.\n(b) Greater than; magnesium reacts with oxygen from the air to form magnesium oxide, so the mass of the solid product includes the mass of the added oxygen.\n(c) Remain the same; because the flask is sealed, no matter can enter or leave, thus obeying the law of conservation of matter.",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-2-25-769472",
+          "number": "25",
+          "kind": "exercise",
+          "prompt": "Yeast converts glucose to ethanol and carbon dioxide during anaerobic fermentation as depicted in the simple chemical equation here:\n\nglucose ⟶ ethanol + carbon dioxide\n\n(a) If 200.0 g of glucose is fully converted, what will be the total mass of ethanol and carbon dioxide produced?\n\n(b) If the fermentation is carried out in an open container, would you expect the mass of the container and contents after fermentation to be less than, greater than, or the same as the mass of the container and contents before fermentation? Explain.\n\n(c) If 97.7 g of carbon dioxide is produced, what mass of ethanol is produced?",
+          "referenceAnswer": "(a) 200.0 g; (b) The mass of the container and contents would decrease as carbon dioxide is a gaseous product and would leave the container. (c) 102.3 g",
+          "answerSource": "openstax"
+        }
       ]
     },
     {
@@ -718,6 +923,72 @@
           ],
           "correctIndex": 1,
           "explanation": "Elements are sorted into metals (good conductors), nonmetals (poor conductors), and metalloids (intermediate conductivities)."
+        }
+      ],
+      "exercises": [
+        {
+          "id": "exercise-1-3-26-236032",
+          "number": "26",
+          "kind": "exercise",
+          "prompt": "Classify the six underlined properties in the following paragraph as chemical or physical:\n\nFluorine is a pale yellow gas that reacts with most substances. The free element melts at −220 °C and boils at −188 °C. Finely divided metals burn in fluorine with a bright flame. Nineteen grams of fluorine will react with 1.0 gram of hydrogen.",
+          "referenceAnswer": "Pale yellow gas: physical; reacts with most substances: chemical; melts at -220 °C: physical; boils at -188 °C: physical; burn in fluorine: chemical; will react with 1.0 gram of hydrogen: chemical.",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-3-27-775248",
+          "number": "27",
+          "kind": "exercise",
+          "prompt": "Classify each of the following changes as physical or chemical:\n\n(a) condensation of steam\n\n(b) burning of gasoline\n\n(c) souring of milk\n\n(d) dissolving of sugar in water\n\n(e) melting of gold",
+          "referenceAnswer": "(a) physical; (b) chemical; (c) chemical; (d) physical; (e) physical",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-3-28-285456",
+          "number": "28",
+          "kind": "exercise",
+          "prompt": "Classify each of the following changes as physical or chemical:\n\n(a) coal burning\n\n(b) ice melting\n\n(c) mixing chocolate syrup with milk\n\n(d) explosion of a firecracker\n\n(e) magnetizing of a screwdriver",
+          "referenceAnswer": "(a) chemical\n(b) physical\n(c) physical\n(d) chemical\n(e) physical",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-3-29-547056",
+          "number": "29",
+          "kind": "exercise",
+          "prompt": "The volume of a sample of oxygen gas changed from 10 mL to 11 mL as the temperature changed. Is this a chemical or physical change?",
+          "referenceAnswer": "physical",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-3-30-519488",
+          "number": "30",
+          "kind": "exercise",
+          "prompt": "A 2.0-liter volume of hydrogen gas combined with 1.0 liter of oxygen gas to produce 2.0 liters of water vapor. Does oxygen undergo a chemical or physical change?",
+          "referenceAnswer": "Chemical change. Oxygen reacts with hydrogen to form water, which is a new substance with entirely different chemical and physical properties.",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-3-31-952176",
+          "number": "31",
+          "kind": "exercise",
+          "prompt": "Explain the difference between extensive properties and intensive properties.",
+          "referenceAnswer": "The value of an extensive property depends upon the amount of matter being considered, whereas the value of an intensive property is the same regardless of the amount of matter being considered.",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-3-32-586464",
+          "number": "32",
+          "kind": "exercise",
+          "prompt": "Identify the following properties as either extensive or intensive.\n\n(a) volume\n\n(b) temperature\n\n(c) humidity\n\n(d) heat\n\n(e) boiling point",
+          "referenceAnswer": "(a) extensive\n(b) intensive\n(c) intensive\n(d) extensive\n(e) intensive",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-3-33-106016",
+          "number": "33",
+          "kind": "exercise",
+          "prompt": "The density (d) of a substance is an intensive property that is defined as the ratio of its mass (m) to its volume (V).\n\ndensity = mass volume d = (m/V)\nConsidering that mass and volume are both extensive properties, explain why their ratio, density, is intensive.",
+          "referenceAnswer": "Being extensive properties, both mass and volume are directly proportional to the amount of substance under study. Dividing one extensive property by another will in effect “cancel” this dependence on amount, yielding a ratio that is independent of amount (an intensive property).",
+          "answerSource": "openstax"
         }
       ]
     },
@@ -917,6 +1188,88 @@
           "correctIndex": 0,
           "explanation": "Density equals mass divided by volume: 31.48 g / 4.0 mL = 7.9 g/mL."
         }
+      ],
+      "exercises": [
+        {
+          "id": "exercise-1-4-34-641408",
+          "number": "34",
+          "kind": "exercise",
+          "prompt": "Is one liter about an ounce, a pint, a quart, or a gallon?",
+          "referenceAnswer": "A quart (specifically, 1 liter is approximately 1.057 quarts).",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-4-35-373040",
+          "number": "35",
+          "kind": "exercise",
+          "prompt": "Is a meter about an inch, a foot, a yard, or a mile?",
+          "referenceAnswer": "about a yard",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-4-36-829600",
+          "number": "36",
+          "kind": "exercise",
+          "prompt": "Indicate the SI base units or derived units that are appropriate for the following measurements:\n\n(a) the length of a marathon race (26 miles 385 yards)\n\n(b) the mass of an automobile\n\n(c) the volume of a swimming pool\n\n(d) the speed of an airplane\n\n(e) the density of gold\n\n(f) the area of a football field\n\n(g) the maximum temperature at the South Pole on April 1, 1913",
+          "referenceAnswer": "(a) meter (m)\n(b) kilogram (kg)\n(c) cubic meter (m³)\n(d) meter per second (m/s)\n(e) kilogram per cubic meter (kg/m³)\n(f) square meter (m²)\n(g) kelvin (K)",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-4-37-038064",
+          "number": "37",
+          "kind": "exercise",
+          "prompt": "Indicate the SI base units or derived units that are appropriate for the following measurements:\n\n(a) the mass of the moon\n\n(b) the distance from Dallas to Oklahoma City\n\n(c) the speed of sound\n\n(d) the density of air\n\n(e) the temperature at which alcohol boils\n\n(f) the area of the state of Delaware\n\n(g) the volume of a flu shot or a measles vaccination",
+          "referenceAnswer": "(a) kilograms; (b) meters; (c) meters/second; (d) kilograms/cubic meter; (e) kelvin; (f) square meters; (g) cubic meters",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-4-38-234992",
+          "number": "38",
+          "kind": "exercise",
+          "prompt": "Give the name and symbol of the prefixes used with SI units to indicate multiplication by the following exact quantities.\n\n(a) 10³\n\n(b) 10⁻²\n\n(c) 0.1\n\n(d) 10⁻³\n\n(e) 1,000,000\n\n(f) 0.000001",
+          "referenceAnswer": "(a) kilo-, k\n(b) centi-, c\n(c) deci-, d\n(d) milli-, m\n(e) mega-, M\n(f) micro-, μ",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-4-39-858160",
+          "number": "39",
+          "kind": "exercise",
+          "prompt": "Give the name of the prefix and the quantity indicated by the following symbols that are used with SI base units.\n\n(a) c\n\n(b) d\n\n(c) G\n\n(d) k\n\n(e) m\n\n(f) n\n\n(g) p\n\n(h) T",
+          "referenceAnswer": "(a) centi-, × 10⁻²; (b) deci-, × 10⁻¹; (c) Giga-, × 10⁹; (d) kilo-, × 10³; (e) milli-, × 10⁻³; (f) nano-, × 10⁻⁹; (g) pico-, × 10⁻¹²; (h) tera-, × 10¹²",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-4-40-239696",
+          "number": "40",
+          "kind": "exercise",
+          "prompt": "A large piece of jewelry has a mass of 132.6 g. A graduated cylinder initially contains 48.6 mL water. When the jewelry is submerged in the graduated cylinder, the total volume increases to 61.2 mL.\n\n(a) Determine the density of this piece of jewelry.\n\n(b) Assuming that the jewelry is made from only one substance, what substance is it likely to be? Explain.",
+          "referenceAnswer": "(a) Volume = 61.2 mL - 48.6 mL = 12.6 mL. Density = mass/volume = 132.6 g / 12.6 mL = 10.5 g/cm³.\n(b) Silver; the calculated density of 10.5 g/cm³ matches the known density of pure silver.",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-4-41-750544",
+          "number": "41",
+          "kind": "exercise",
+          "prompt": "Visit this density simulation and click the \"turn fluid into water\" button to adjust the density of liquid in the beaker to 1.00 g/mL.\n\n(a) Use the water displacement approach to measure the mass and volume of the unknown material (select the green block with question marks).\n\n(b) Use the measured mass and volume data from step (a) to calculate the density of the unknown material.\n\n(c) Assuming this material is a widely available copper-containing gemstone, what is its likely identity? Compare the measured density to the values tabulated at this gemstone density guide.\n\n(d) How are mass and density related for blocks of the same volume?",
+          "referenceAnswer": "(a) m = 18.58 g, V = 5.7 mL; (b) d = 3.3 g/mL; (c) malachite (basic copper carbonate, d = 3.25—4.10 g/mL); (d) Density is directly proportional to mass and inversely proportional to volume. Blocks of the same volume will thus show a directly proportional relation between density and mass..",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-4-42-823136",
+          "number": "42",
+          "kind": "exercise",
+          "prompt": "Visit this density simulation and click the \"reset\" button to ensure all simulator parameters are at their default values.\n\n(a) Use the water displacement approach to measure the mass and volume of the red block.\n\n(b) Use the measured mass and volume data from step (a) to calculate the density of the red block.\n\n(c) Use the vertical green slide control to adjust the fluid density to values well above, then well below, and finally nearly equal to the density of the red block, reporting your observations.",
+          "referenceAnswer": "(a) Mass = 5.00 g, Volume = 5.00 mL. (b) Density = 1.00 g/mL. (c) When the fluid density is well above the block's density, the block floats high on the surface. When well below, the block sinks to the bottom. When nearly equal, the block is neutrally buoyant and hovers within the fluid.",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-4-43-286704",
+          "number": "43",
+          "kind": "exercise",
+          "prompt": "Visit this density simulation and click the “turn fluid into water” button to adjust the density of liquid in the beaker to 1.00 g/mL. Change the block material to foam, and then wait patiently until the foam block stops bobbing up and down in the water.\n\n(a) The foam block should be floating on the surface of the water (that is, only partially submerged). What is the volume of water displaced?\n\n(b) Use the water volume from part (a) and the density of water (1.00 g/mL) to calculate the mass of water displaced.\n\n(c) Remove and weigh the foam block. How does the block’s mass compare to the mass of displaced water from part (b)?",
+          "referenceAnswer": "(a) displaced water volume = 2.8 mL; (b) displaced water mass = 2.8 g; (c) The block mass is 2.76 g, essentially equal to the mass of displaced water (2.8 g) and consistent with Archimedes’ principle of buoyancy.",
+          "answerSource": "openstax"
+        }
       ]
     },
     {
@@ -1088,6 +1441,114 @@
           ],
           "correctIndex": 1,
           "explanation": "Writing 1.50 x 10^3 m displays exactly three significant figures, removing the ambiguity of trailing zeros."
+        }
+      ],
+      "exercises": [
+        {
+          "id": "exercise-1-5-44-064528",
+          "number": "44",
+          "kind": "exercise",
+          "prompt": "Express each of the following numbers in scientific notation with correct significant figures:\n\n(a) 711.0\n\n(b) 0.239\n\n(c) 90743\n\n(d) 134.2\n\n(e) 0.05499\n\n(f) 10000.0\n\n(g) 0.000000738592",
+          "referenceAnswer": "(a) 7.110 x 10^2; (b) 2.39 x 10^-1; (c) 9.0743 x 10^4; (d) 1.342 x 10^2; (e) 5.499 x 10^-2; (f) 1.00000 x 10^4; (g) 7.38592 x 10^-7",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-5-45-074624",
+          "number": "45",
+          "kind": "exercise",
+          "prompt": "Express each of the following numbers in exponential notation with correct significant figures:\n\n(a) 704\n\n(b) 0.03344\n\n(c) 547.9\n\n(d) 22086\n\n(e) 1000.00\n\n(f) 0.0000000651\n\n(g) 0.007157",
+          "referenceAnswer": "(a) 7.04 × 10²; (b) 3.344 × 10⁻²; (c) 5.479 × 10²; (d) 2.2086 × 10⁴; (e) 1.00000 × 10³; (f) 6.51 × 10⁻⁸; (g) 7.157 × 10⁻³",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-5-46-053648",
+          "number": "46",
+          "kind": "exercise",
+          "prompt": "Indicate whether each of the following can be determined exactly or must be measured with some degree of uncertainty:\n\n(a) the number of eggs in a basket\n\n(b) the mass of a dozen eggs\n\n(c) the number of gallons of gasoline necessary to fill an automobile gas tank\n\n(d) the number of cm in 2 m\n\n(e) the mass of a textbook\n\n(f) the time required to drive from San Francisco to Kansas City at an average speed of 53 mi/h",
+          "referenceAnswer": "(a) Exactly determined by counting; (b) Must be measured (mass has uncertainty); (c) Must be measured; (d) Exactly defined conversion; (e) Must be measured; (f) Must be measured",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-5-47-473840",
+          "number": "47",
+          "kind": "exercise",
+          "prompt": "Indicate whether each of the following can be determined exactly or must be measured with some degree of uncertainty:\n\n(a) the number of seconds in an hour\n\n(b) the number of pages in this book\n\n(c) the number of grams in your weight\n\n(d) the number of grams in 3 kilograms\n\n(e) the volume of water you drink in one day\n\n(f) the distance from San Francisco to Kansas City",
+          "referenceAnswer": "(a) exact; (b) exact; (c) uncertain; (d) exact; (e) uncertain; (f) uncertain",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-5-48-983136",
+          "number": "48",
+          "kind": "exercise",
+          "prompt": "How many significant figures are contained in each of the following measurements?\n\n(a) 38.7 g\n\n(b) 2 × 10¹⁸ m\n\n(c) 3,486,002 kg\n\n(d) 9.74150 × 10⁻⁴ J\n\n(e) 0.0613 cm³\n\n(f) 17.0 kg\n\n(g) 0.01400 g/mL",
+          "referenceAnswer": "(a) 3; (b) 1; (c) 7; (d) 6; (e) 3; (f) 3; (g) 4",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-5-49-088144",
+          "number": "49",
+          "kind": "exercise",
+          "prompt": "How many significant figures are contained in each of the following measurements?\n\n(a) 53 cm\n\n(b) 2.05 × 10⁸ m\n\n(c) 86,002 J\n\n(d) 9.740 × 10⁴ m/s\n\n(e) 10.0613 m³\n\n(f) 0.17 g/mL\n\n(g) 0.88400 s",
+          "referenceAnswer": "(a) two; (b) three; (c) five; (d) four; (e) six; (f) two; (g) five",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-5-50-498416",
+          "number": "50",
+          "kind": "exercise",
+          "prompt": "The following quantities were reported on the labels of commercial products. Determine the number of significant figures in each.\n\n(a) 0.0055 g active ingredients\n\n(b) 12 tablets\n\n(c) 3% hydrogen peroxide\n\n(d) 5.5 ounces\n\n(e) 473 mL\n\n(f) 1.75% bismuth\n\n(g) 0.001% phosphoric acid\n\n(h) 99.80% inert ingredients",
+          "referenceAnswer": "(a) 2; (b) Exact; (c) 1; (d) 2; (e) 3; (f) 3; (g) 1; (h) 4",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-5-51-391168",
+          "number": "51",
+          "kind": "exercise",
+          "prompt": "Round off each of the following numbers to two significant figures:\n\n(a) 0.436\n\n(b) 9.000\n\n(c) 27.2\n\n(d) 135\n\n(e) 1.497 × 10⁻³\n\n(f) 0.445",
+          "referenceAnswer": "(a) 0.44; (b) 9.0; (c) 27; (d) 140; (e) 1.5 × 10⁻³; (f) 0.44",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-5-52-082000",
+          "number": "52",
+          "kind": "exercise",
+          "prompt": "Round off each of the following numbers to two significant figures:\n\n(a) 517\n\n(b) 86.3\n\n(c) 6.382 × 10³\n\n(d) 5.0008\n\n(e) 22.497\n\n(f) 0.885",
+          "referenceAnswer": "(a) 520; (b) 86; (c) 6.4 x 10^3; (d) 5.0; (e) 22; (f) 0.89",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-5-53-584288",
+          "number": "53",
+          "kind": "exercise",
+          "prompt": "Perform the following calculations and report each answer with the correct number of significant figures.\n\n(a) 628 × 342\n\n(b) (5.63 × 10²) × (7.4 × 10³)\n\n(c) 28.013.483\n\n(d) 8119 × 0.000023\n\n(e) 14.98 + 27,340 + 84.7593\n\n(f) 42.7 + 0.259",
+          "referenceAnswer": "(a) 2.15 × 10⁵; (b) 4.2 × 10⁶; (c) 2.08; (d) 0.19; (e) 27,440; (f) 43.0",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-5-54-573616",
+          "number": "54",
+          "kind": "exercise",
+          "prompt": "Perform the following calculations and report each answer with the correct number of significant figures.\n\n(a) 62.8 × 34\n\n(b) 0.147 + 0.0066 + 0.012\n\n(c) 38 × 95 × 1.792\n\n(d) 15 – 0.15 – 0.6155\n\n(e) 8.78×(0.05000.478)\n\n(f) 140 + 7.68 + 0.014\n\n(g) 28.7 – 0.0483\n\n(h) (88.5−87.57)45.13",
+          "referenceAnswer": "(a) 2.1 x 10^3; (b) 0.166; (c) 6.5 x 10^3; (d) 14; (e) 0.918; (f) 148; (g) 28.7; (h) 0.021",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-5-55-946992",
+          "number": "55",
+          "kind": "exercise",
+          "prompt": "Consider the results of the archery contest shown in this figure.\n\n(a) Which archer is most precise?\n\n(b) Which archer is most accurate?\n\n(c) Who is both least precise and least accurate?",
+          "referenceAnswer": "(a) Archer X; (b) Archer W; (c) Archer Y",
+          "answerSource": "openstax",
+          "figureUrl": "/course-assets/chemistry-2e/exercises/fs-idp30946992.jpg",
+          "figureCaption": "4 targets are shown each with 4 holes indicating where the arrows hit the targets. Archer W put all 4 arrows closely around the center of the target. Archer X put all 4 arrows in a tight cluster but far to the lower righ"
+        },
+        {
+          "id": "exercise-1-5-56-718320",
+          "number": "56",
+          "kind": "exercise",
+          "prompt": "Classify the following sets of measurements as accurate, precise, both, or neither.\n\n(a) Checking for consistency in the weight of chocolate chip cookies: 17.27 g, 13.05 g, 19.46 g, 16.92 g\n\n(b) Testing the volume of a batch of 25-mL pipettes: 27.02 mL, 26.99 mL, 26.97 mL, 27.01 mL\n\n(c) Determining the purity of gold: 99.9999%, 99.9998%, 99.9998%, 99.9999%",
+          "referenceAnswer": "(a) Neither; (b) Precise but not accurate; (c) Both accurate and precise",
+          "answerSource": "ai-solved"
         }
       ]
     },
@@ -1279,6 +1740,352 @@
           "correctIndex": 1,
           "explanation": "On the Celsius scale, 0 °C is defined as the freezing temperature of water and 100 °C as the boiling temperature of water."
         }
+      ],
+      "exercises": [
+        {
+          "id": "exercise-1-6-57-695728",
+          "number": "57",
+          "kind": "exercise",
+          "prompt": "Write conversion factors (as ratios) for the number of:\n\n(a) yards in 1 meter\n\n(b) liters in 1 liquid quart\n\n(c) pounds in 1 kilogram",
+          "referenceAnswer": "(a) 1.0936 yd1 m; (b) 0.94635 L1 qt; (c) 2.2046 lb1 kg",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-6-58-326256",
+          "number": "58",
+          "kind": "exercise",
+          "prompt": "Write conversion factors (as ratios) for the number of:\n\n(a) kilometers in 1 mile\n\n(b) liters in 1 cubic foot\n\n(c) grams in 1 ounce",
+          "referenceAnswer": "(a) 1.6093 km / 1 mi; (b) 28.317 L / 1 ft^3; (c) 28.35 g / 1 oz",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-6-59-396912",
+          "number": "59",
+          "kind": "exercise",
+          "prompt": "The label on a soft drink bottle gives the volume in two units: 2.0 L and 67.6 fl oz. Use this information to derive a conversion factor between the English and metric units. How many significant figures can you justify in your conversion factor?",
+          "referenceAnswer": "2.0 L67.6 fl oz=0.030 L1 fl oz\n\nOnly two significant figures are justified.",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-6-60-621456",
+          "number": "60",
+          "kind": "exercise",
+          "prompt": "The label on a box of cereal gives the mass of cereal in two units: 978 grams and 34.5 oz. Use this information to find a conversion factor between the English and metric units. How many significant figures can you justify in your conversion factor?",
+          "referenceAnswer": "28.4 g / 1 oz (or 0.0353 oz / 1 g), justified to 3 significant figures based on the given values 978 g and 34.5 oz.",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-6-61-803088",
+          "number": "61",
+          "kind": "exercise",
+          "prompt": "Soccer is played with a round ball having a circumference between 27 and 28 in. and a weight between 14 and 16 oz. What are these specifications in units of centimeters and grams?",
+          "referenceAnswer": "68–71 cm; 400–450 g",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-6-62-259568",
+          "number": "62",
+          "kind": "exercise",
+          "prompt": "A woman’s basketball has a circumference between 28.5 and 29.0 inches and a maximum weight of 20 ounces (two significant figures). What are these specifications in units of centimeters and grams?",
+          "referenceAnswer": "Circumference: 72 to 74 cm; Weight: 5.7 × 10^2 g",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-6-63-954352",
+          "number": "63",
+          "kind": "exercise",
+          "prompt": "How many milliliters of a soft drink are contained in a 12.0-oz can?",
+          "referenceAnswer": "355 mL",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-6-64-820272",
+          "number": "64",
+          "kind": "exercise",
+          "prompt": "A barrel of oil is exactly 42 gal. How many liters of oil are in a barrel?",
+          "referenceAnswer": "1.59 × 10^2 L",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-6-65-978240",
+          "number": "65",
+          "kind": "exercise",
+          "prompt": "The diameter of a red blood cell is about 3 × 10⁻⁴ in. What is its diameter in centimeters?",
+          "referenceAnswer": "8 × 10⁻⁴ cm",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-6-66-893440",
+          "number": "66",
+          "kind": "exercise",
+          "prompt": "The distance between the centers of the two oxygen atoms in an oxygen molecule is 1.21 × 10⁻⁸ cm. What is this distance in inches?",
+          "referenceAnswer": "4.76 × 10^-9 in.",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-6-67-166528",
+          "number": "67",
+          "kind": "exercise",
+          "prompt": "Is a 197-lb weight lifter light enough to compete in a class limited to those weighing 90 kg or less?",
+          "referenceAnswer": "yes; weight = 89.4 kg",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-6-68-405440",
+          "number": "68",
+          "kind": "exercise",
+          "prompt": "A very good 197-lb weight lifter lifted 192 kg in a move called the clean and jerk. What was the mass of the weight lifted in pounds?",
+          "referenceAnswer": "4.23 × 10^2 lb",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-6-69-954784",
+          "number": "69",
+          "kind": "exercise",
+          "prompt": "Many medical laboratory tests are run using 5.0 μL blood serum. What is this volume in milliliters?",
+          "referenceAnswer": "5.0 × 10⁻³ mL",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-6-70-326720",
+          "number": "70",
+          "kind": "exercise",
+          "prompt": "If an aspirin tablet contains 325 mg aspirin, how many grams of aspirin does it contain?",
+          "referenceAnswer": "0.325 g",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-6-71-514016",
+          "number": "71",
+          "kind": "exercise",
+          "prompt": "Use scientific (exponential) notation to express the following quantities in terms of the SI base units in Table 1.2:\n(a) 0.13 g\n\n(b) 232 Gg\n\n(c) 5.23 pm\n\n(d) 86.3 mg\n\n(e) 37.6 cm\n\n(f) 54 μm\n\n(g) 1 Ts\n\n(h) 27 ps\n\n(i) 0.15 mK",
+          "referenceAnswer": "(a) 1.3 × 10⁻⁴ kg; (b) 2.32 × 10⁸ kg; (c) 5.23 × 10⁻¹² m; (d) 8.63 × 10⁻⁵ kg; (e) 3.76 × 10⁻¹ m; (f) 5.4 × 10⁻⁵ m; (g) 1 × 10¹² s; (h) 2.7 × 10⁻¹¹ s; (i) 1.5 × 10⁻⁴ K",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-6-72-037968",
+          "number": "72",
+          "kind": "exercise",
+          "prompt": "Complete the following conversions between SI units.\n\n(a) 612 g = ________ mg\n\n(b) 8.160 m = ________ cm\n\n(c) 3779 μg = ________ g\n\n(d) 781 mL = ________ L\n\n(e) 4.18 kg = ________ g\n\n(f) 27.8 m = ________ km\n\n(g) 0.13 mL = ________ L\n\n(h) 1738 km = ________ m\n\n(i) 1.9 Gg = ________ g",
+          "referenceAnswer": "(a) 6.12 × 10^5 mg; (b) 8.160 × 10^2 cm; (c) 3.779 × 10^-3 g; (d) 0.781 L; (e) 4.18 × 10^3 g; (f) 0.0278 km; (g) 1.3 × 10^-4 L; (h) 1.738 × 10^6 m; (i) 1.9 × 10^9 g",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-6-73-026624",
+          "number": "73",
+          "kind": "exercise",
+          "prompt": "Gasoline is sold by the liter in many countries. How many liters are required to fill a 12.0-gal gas tank?",
+          "referenceAnswer": "45.4 L",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-6-74-942368",
+          "number": "74",
+          "kind": "exercise",
+          "prompt": "Milk is sold by the liter in many countries. What is the volume of exactly 1/2 gal of milk in liters?",
+          "referenceAnswer": "1.89 L",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-6-75-995360",
+          "number": "75",
+          "kind": "exercise",
+          "prompt": "A long ton is defined as exactly 2240 lb. What is this mass in kilograms?",
+          "referenceAnswer": "1.0160 × 10³ kg",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-6-76-016240",
+          "number": "76",
+          "kind": "exercise",
+          "prompt": "Make the conversion indicated in each of the following:\n\n(a) the men’s world record long jump, 29 ft 4¼ in., to meters\n\n(b) the greatest depth of the ocean, about 6.5 mi, to kilometers\n\n(c) the area of the state of Oregon, 96,981 mi², to square kilometers\n\n(d) the volume of 1 gill (exactly 4 oz) to milliliters\n\n(e) the estimated volume of the oceans, 330,000,000 mi³, to cubic kilometers.\n\n(f) the mass of a 3525-lb car to kilograms\n\n(g) the mass of a 2.3-oz egg to grams",
+          "referenceAnswer": "(a) 8.95 m; (b) 1.0 × 10^1 km; (c) 2.5118 × 10^5 km^2; (d) 1.18 × 10^2 mL; (e) 1.4 × 10^9 km^3; (f) 1.599 × 10^3 kg; (g) 6.5 × 10^1 g",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-6-77-694352",
+          "number": "77",
+          "kind": "exercise",
+          "prompt": "Make the conversion indicated in each of the following:\n\n(a) the length of a soccer field, 120 m (three significant figures), to feet\n\n(b) the height of Mt. Kilimanjaro, at 19,565 ft, the highest mountain in Africa, to kilometers\n\n(c) the area of an 8.5- × 11-inch sheet of paper in cm²\n\n(d) the displacement volume of an automobile engine, 161 in.³, to liters\n\n(e) the estimated mass of the atmosphere, 5.6 × 10¹⁵ tons, to kilograms\n(f) the mass of a bushel of rye, 32.0 lb, to kilograms\n\n(g) the mass of a 5.00-grain aspirin tablet to milligrams (1 grain = 0.00229 oz)",
+          "referenceAnswer": "(a) 394 ft; (b) 5.9634 km; (c) 6.0 × 10²; (d) 2.64 L; (e) 5.1 × 10¹⁸ kg; (f) 14.5 kg; (g) 325 mg",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-6-78-388000",
+          "number": "78",
+          "kind": "exercise",
+          "prompt": "Many chemistry conferences have held a 50-Trillion Angstrom Run (two significant figures). How long is this run in kilometers and in miles? (1 Å = 1 × 10⁻¹⁰ m)",
+          "referenceAnswer": "5.0 km or 3.1 mi",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-6-79-640624",
+          "number": "79",
+          "kind": "exercise",
+          "prompt": "A chemist’s 50-Trillion Angstrom Run (see Exercise 1.78) would be an archeologist’s 10,900 cubit run. How long is one cubit in meters and in feet? (1 Å = 1 × 10⁻⁸ cm)",
+          "referenceAnswer": "0.46 m; 1.5 ft/cubit",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-6-80-975136",
+          "number": "80",
+          "kind": "exercise",
+          "prompt": "The gas tank of a certain luxury automobile holds 22.3 gallons according to the owner’s manual. If the density of gasoline is 0.8206 g/mL, determine the mass in kilograms and pounds of the fuel in a full tank.",
+          "referenceAnswer": "Mass: 69.3 kg (1.53 × 10^2 lb)",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-6-81-153744",
+          "number": "81",
+          "kind": "exercise",
+          "prompt": "As an instructor is preparing for an experiment, he requires 225 g phosphoric acid. The only container readily available is a 150-mL Erlenmeyer flask. Is it large enough to contain the acid, whose density is 1.83 g/mL?",
+          "referenceAnswer": "Yes, the acid’s volume is 123 mL.",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-6-82-873792",
+          "number": "82",
+          "kind": "exercise",
+          "prompt": "To prepare for a laboratory period, a student lab assistant needs 125 g of a compound. A bottle containing 1/4 lb is available. Did the student have enough of the compound?",
+          "referenceAnswer": "Yes. One-quarter pound is equal to 113.4 g, but convert pounds to grams using 1 lb = 453.59 g to find 1/4 lb = 113.4 g. Wait, 1/4 lb = 453.59 / 4 = 113.4 g, which is less than 125 g. Therefore, the student does not have enough of the compound.",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-6-83-401744",
+          "number": "83",
+          "kind": "exercise",
+          "prompt": "A chemistry student is 159 cm tall and weighs 45.8 kg. What is her height in inches and weight in pounds?",
+          "referenceAnswer": "62.6 in (about 5 ft 3 in.) and 101 lb",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-6-84-241008",
+          "number": "84",
+          "kind": "exercise",
+          "prompt": "In a recent Grand Prix, the winner completed the race with an average speed of 229.8 km/h. What was his speed in miles per hour, meters per second, and feet per second?",
+          "referenceAnswer": "Speed in miles per hour: 142.8 mph; speed in meters per second: 63.83 m/s; speed in feet per second: 209.4 ft/s.",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-6-85-866560",
+          "number": "85",
+          "kind": "exercise",
+          "prompt": "Solve these problems about lumber dimensions.\n\n(a) To describe to a European how houses are constructed in the US, the dimensions of “two-by-four” lumber must be converted into metric units. The thickness × width × length dimensions are 1.50 in. × 3.50 in. × 8.00 ft in the US. What are the dimensions in cm × cm × m?\n\n(b) This lumber can be used as vertical studs, which are typically placed 16.0 in. apart. What is that distance in centimeters?",
+          "referenceAnswer": "(a) 3.81 cm × 8.89 cm × 2.44 m; (b) 40.6 cm",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-6-86-632784",
+          "number": "86",
+          "kind": "exercise",
+          "prompt": "The mercury content of a stream was believed to be above the minimum considered safe—1 part per billion (ppb) by weight. An analysis indicated that the concentration was 0.68 parts per billion. What quantity of mercury in grams was present in 15.0 L of the water, the density of which is 0.998 g/ml? (1 ppb Hg=1 ng Hg1 g water)",
+          "referenceAnswer": "1.02 x 10^-5 g",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-6-87-857872",
+          "number": "87",
+          "kind": "exercise",
+          "prompt": "Calculate the density of aluminum if 27.6 cm³ has a mass of 74.6 g.",
+          "referenceAnswer": "2.70 g/cm³",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-6-88-482272",
+          "number": "88",
+          "kind": "exercise",
+          "prompt": "Osmium is one of the densest elements known. What is its density if 2.72 g has a volume of 0.121 cm³?",
+          "referenceAnswer": "22.5 g/cm³",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-6-89-862336",
+          "number": "89",
+          "kind": "exercise",
+          "prompt": "Calculate these masses.\n\n(a) What is the mass of 6.00 cm³ of mercury, density = 13.5939 g/cm³?\n\n(b) What is the mass of 25.0 mL octane, density = 0.702 g/cm³?",
+          "referenceAnswer": "(a) 81.6 g; (b) 17.6 g",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-6-90-607360",
+          "number": "90",
+          "kind": "exercise",
+          "prompt": "Calculate these masses.\n\n(a) What is the mass of 4.00 cm³ of sodium, density = 0.97 g/cm³?\n(b) What is the mass of 125 mL gaseous chlorine, density = 3.16 g/L?",
+          "referenceAnswer": "(a) 3.9 g; (b) 0.395 g",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-6-91-432832",
+          "number": "91",
+          "kind": "exercise",
+          "prompt": "Calculate these volumes.\n\n(a) What is the volume of 25 g iodine, density = 4.93 g/cm³?\n\n(b) What is the volume of 3.28 g gaseous hydrogen, density = 0.089 g/L?",
+          "referenceAnswer": "(a) 5.1 mL; (b) 37 L",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-6-92-387776",
+          "number": "92",
+          "kind": "exercise",
+          "prompt": "Calculate these volumes.\n\n(a) What is the volume of 11.3 g graphite, density = 2.25 g/cm³?\n\n(b) What is the volume of 39.657 g bromine, density = 2.928 g/cm³?",
+          "referenceAnswer": "(a) 5.02 cm³; (b) 13.55 cm³",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-6-93-263472",
+          "number": "93",
+          "kind": "exercise",
+          "prompt": "Convert the boiling temperature of gold, 2966 °C, into degrees Fahrenheit and kelvin.",
+          "referenceAnswer": "5371 °F, 3239 K",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-6-94-580080",
+          "number": "94",
+          "kind": "exercise",
+          "prompt": "Convert the temperature of scalding water, 54 °C, into degrees Fahrenheit and kelvin.",
+          "referenceAnswer": "129 °F and 327 K",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-6-95-910176",
+          "number": "95",
+          "kind": "exercise",
+          "prompt": "Convert the temperature of the coldest area in a freezer, −10 °F, to degrees Celsius and kelvin.",
+          "referenceAnswer": "−23 °C, 250 K",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-6-96-247168",
+          "number": "96",
+          "kind": "exercise",
+          "prompt": "Convert the temperature of dry ice, −77 °C, into degrees Fahrenheit and kelvin.",
+          "referenceAnswer": "-107 °F and 196 K",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-6-97-310640",
+          "number": "97",
+          "kind": "exercise",
+          "prompt": "Convert the boiling temperature of liquid ammonia, −28.1 °F, into degrees Celsius and kelvin.",
+          "referenceAnswer": "−33.4 °C, 239.8 K",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-1-6-98-064960",
+          "number": "98",
+          "kind": "exercise",
+          "prompt": "The label on a pressurized can of spray disinfectant warns against heating the can above 130 °F. What are the corresponding temperatures on the Celsius and kelvin temperature scales?",
+          "referenceAnswer": "54 °C and 328 K",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-1-6-99-487744",
+          "number": "99",
+          "kind": "exercise",
+          "prompt": "The weather in Europe was unusually warm during the summer of 1995. The TV news reported temperatures as high as 45 °C. What was the temperature on the Fahrenheit scale?",
+          "referenceAnswer": "113 °F",
+          "answerSource": "openstax"
+        }
       ]
     },
     {
@@ -1408,7 +2215,8 @@
           "correctIndex": 1,
           "explanation": "A potential application would allow patients to inhale or ingest a sensor substance and breathe into a detector minutes later for diagnosis."
         }
-      ]
+      ],
+      "exercises": []
     },
     {
       "id": "09-2-1-early-ideas-in-atomic-theory",
@@ -1598,6 +2406,42 @@
           ],
           "correctIndex": 1,
           "explanation": "Dividing 1.116 g Cl/g Cu by 0.558 g Cl/g Cu yields a 2-to-1 ratio, meaning the brown compound has twice as much chlorine per copper as the green compound."
+        }
+      ],
+      "exercises": [
+        {
+          "id": "exercise-2-1-1-222896",
+          "number": "1",
+          "kind": "exercise",
+          "prompt": "In the following drawing, the green spheres represent atoms of a certain element. The blue spheres represent atoms of another element. If the spheres of different elements touch, they are part of a single unit of a compound. The following chemical change represented by these spheres may violate one of the ideas of Dalton’s atomic theory. Which one?",
+          "referenceAnswer": "The starting materials consist of one green sphere and two blue spheres. The products consist of two green spheres and two blue spheres. This violates Dalton’s postulate that that atoms are not created during a chemical change, but are merely redistributed.",
+          "answerSource": "openstax",
+          "figureUrl": "/course-assets/chemistry-2e/exercises/fs-idp69222896.jpg",
+          "figureCaption": "This equation contains the starting materials of a single, green sphere plus two smaller, blue spheres bonded together. When the starting materials are added together the products of the change are one blue sphere bonded"
+        },
+        {
+          "id": "exercise-2-1-2-065472",
+          "number": "2",
+          "kind": "exercise",
+          "prompt": "Which postulate of Dalton’s theory is consistent with the following observation concerning the weights of reactants and products? When 100 grams of solid calcium carbonate is heated, 44 grams of carbon dioxide and 56 grams of calcium oxide are produced.",
+          "referenceAnswer": "This observation is consistent with Dalton's postulate that atoms are neither created nor destroyed during a chemical change, but are simply rearranged, which accounts for the conservation of mass (100 g total reactants = 100 g total products).",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-2-1-3-132240",
+          "number": "3",
+          "kind": "exercise",
+          "prompt": "Identify the postulate of Dalton’s theory that is violated by the following observations: 59.95% of one sample of titanium dioxide is titanium; 60.10% of a different sample of titanium dioxide is titanium.",
+          "referenceAnswer": "This statement violates Dalton’s fourth postulate: In a given compound, the numbers of atoms of each type (and thus also the percentage) always have the same ratio.",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-2-1-4-757152",
+          "number": "4",
+          "kind": "exercise",
+          "prompt": "Samples of compound X, Y, and Z are analyzed, with results shown here.\n\nCompound | Description | Mass of Carbon | Mass of Hydrogen |\n\nX | clear, colorless, liquid with strong odor | 1.776 g | 0.148 g |\n\nY | clear, colorless, liquid with strong odor | 1.974 g | 0.329 g |\n\nZ | clear, colorless, liquid with strong odor | 7.812 g | 0.651 g |\n\nDo these data provide example(s) of the law of definite proportions, the law of multiple proportions, neither, or both? What do these data tell you about compounds X, Y, and Z?",
+          "referenceAnswer": "First, find the mass ratio of carbon to hydrogen in each compound: For X, (1.776 g C) / (0.148 g H) = 12.0; For Y, (1.974 g C) / (0.329 g H) = 6.00; For Z, (7.812 g C) / (0.651 g H) = 12.0. Compounds X and Z have the same mass ratio of carbon to hydrogen, indicating they are the same compound (demonstrating the law of definite proportions). Comparing X (or Z) and Y, the mass of carbon that combines with a fixed mass of hydrogen is in a ratio of 12.0 to 6.00 (or 2:1), which illustrates the law of multiple proportions. Therefore, the data provide examples of both laws and tell us that X and Z are likely the same compound, while Y is a different compound containing the same elements.",
+          "answerSource": "ai-solved"
         }
       ]
     },
@@ -1789,6 +2633,48 @@
           ],
           "correctIndex": 0,
           "explanation": "James Chadwick found evidence of uncharged, subatomic particles called neutrons in 1932, accounting for the unmeasured mass in atomic nuclei."
+        }
+      ],
+      "exercises": [
+        {
+          "id": "exercise-2-2-5-697296",
+          "number": "5",
+          "kind": "exercise",
+          "prompt": "The existence of isotopes violates one of the original ideas of Dalton’s atomic theory. Which one?",
+          "referenceAnswer": "Dalton originally thought that all atoms of a particular element had identical properties, including mass. Thus, the concept of isotopes, in which an element has different masses, was a violation of the original idea. To account for the existence of isotopes, the second postulate of his atomic theory was modified to state that atoms of the same element must have identical chemical properties.",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-2-2-6-935680",
+          "number": "6",
+          "kind": "exercise",
+          "prompt": "How are electrons and protons similar? How are they different?",
+          "referenceAnswer": "Electrons and protons are similar in that both are subatomic particles possessing a fundamental charge (an electron has a negative charge of 1− and a proton has a positive charge of 1+ of equal magnitude). They are different in their mass and location within the atom: protons are relatively massive (approx. 1.007 amu) and reside in the nucleus, whereas electrons are extremely lightweight (approx. 0.00055 amu, about 1/1836 the mass of a proton) and exist outside the nucleus in the electron cloud.",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-2-2-7-866144",
+          "number": "7",
+          "kind": "exercise",
+          "prompt": "How are protons and neutrons similar? How are they different?",
+          "referenceAnswer": "Both are subatomic particles that reside in an atom’s nucleus. Both have approximately the same mass. Protons are positively charged, whereas neutrons are uncharged.",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-2-2-8-410688",
+          "number": "8",
+          "kind": "exercise",
+          "prompt": "Predict and test the behavior of α particles fired at a “plum pudding” model atom.\n\n(a) Predict the paths taken by α particles that are fired at atoms with a Thomson’s plum pudding model structure. Explain why you expect the α particles to take these paths.\n\n(b) If α particles of higher energy than those in (a) are fired at plum pudding atoms, predict how their paths will differ from the lower-energy α particle paths. Explain your reasoning.\n\n(c) Now test your predictions from (a) and (b). Open the Rutherford Scattering simulation and select the “Plum Pudding Atom” tab. Set “Alpha Particles Energy” to “min,” and select “show traces.” Click on the gun to start firing α particles. Does this match your prediction from (a)? If not, explain why the actual path would be that shown in the simulation. Hit the pause button, or “Reset All.” Set “Alpha Particles Energy” to “max,” and start firing α particles. Does this match your prediction from (b)? If not, explain the effect of increased energy on the actual paths as shown in the simulation.",
+          "referenceAnswer": "(a) The alpha particles are expected to pass straight through the plum pudding atoms with virtually no deflection because the positive charge and mass are assumed to be diffused uniformly throughout the atom, lacking a concentrated dense center.\n(b) Higher-energy alpha particles should also pass straight through with even less minor deflection, because the diffuse, weak positive potential of the plum pudding model cannot exert enough electrostatic force to significantly alter the trajectory of fast, massive alpha particles.\n(c) The simulation shows that alpha particles pass straight through the plum pudding atom with essentially zero deflection at both minimum and maximum energy settings, matching the predictions in (a) and (b).",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-2-2-9-727056",
+          "number": "9",
+          "kind": "exercise",
+          "prompt": "Predict and test the behavior of α particles fired at a Rutherford atom model.\n\n(a) Predict the paths taken by α particles that are fired at atoms with a Rutherford atom model structure. Explain why you expect the α particles to take these paths.\n\n(b) If α particles of higher energy than those in (a) are fired at Rutherford atoms, predict how their paths will differ from the lower-energy α particle paths. Explain your reasoning.\n\n(c) Predict how the paths taken by the α particles will differ if they are fired at Rutherford atoms of elements other than gold. What factor do you expect to cause this difference in paths, and why?\n\n(d) Now test your predictions from (a), (b), and (c). Open the Rutherford Scattering simulation and select the “Rutherford Atom” tab. Due to the scale of the simulation, it is best to start with a small nucleus, so select “20” for both protons and neutrons, “min” for energy, show traces, and then start firing α particles. Does this match your prediction from (a)? If not, explain why the actual path would be that shown in the simulation. Pause or reset, set energy to “max,” and start firing α particles. Does this match your prediction from (b)? If not, explain the effect of increased energy on the actual path as shown in the simulation. Pause or reset, select “40” for both protons and neutrons, “min” for energy, show traces, and fire away. Does this match your prediction from (c)? If not, explain why the actual path would be that shown in the simulation. Repeat this with larger numbers of protons and neutrons. What generalization can you make regarding the type of atom and effect on the path of α particles? Be clear and specific.",
+          "referenceAnswer": "(a) The Rutherford atom has a small, positively charged nucleus, so most α particles will pass through empty space far from the nucleus and be undeflected. Those α particles that pass near the nucleus will be deflected from their paths due to positive-positive repulsion. The more directly toward the nucleus the α particles are headed, the larger the deflection angle will be. (b) Higher-energy α particles that pass near the nucleus will still undergo deflection, but the faster they travel, the less the expected angle of deflection. (c) If the nucleus is smaller, the positive charge is smaller and the expected deflections are smaller—both in terms of how closely the α particles pass by the nucleus undeflected and the angle of deflection. If the nucleus is larger, the positive charge is larger and the expected deflections are larger—more α particles will be deflected, and the deflection angles will be larger. (d) The paths followed by the α particles match the predictions from (a), (b), and (c).",
+          "answerSource": "openstax"
         }
       ]
     },
@@ -2005,6 +2891,144 @@
           "correctIndex": 2,
           "explanation": "The atomic mass on the periodic table is a weighted average calculated using the fractional abundances and masses of all natural isotopes."
         }
+      ],
+      "exercises": [
+        {
+          "id": "exercise-2-3-10-066944",
+          "number": "10",
+          "kind": "exercise",
+          "prompt": "In what way are isotopes of a given element always different? In what way(s) are they always the same?",
+          "referenceAnswer": "Isotopes of a given element are always different in their mass numbers and their number of neutrons. They are always the same in their atomic number (number of protons) and their chemical behavior (number of electrons in a neutral atom).",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-2-3-11-365776",
+          "number": "11",
+          "kind": "exercise",
+          "prompt": "Write the symbol for each of the following ions:\n\n(a) the ion with a 1+ charge, atomic number 55, and mass number 133\n\n(b) the ion with 54 electrons, 53 protons, and 74 neutrons\n\n(c) the ion with atomic number 15, mass number 31, and a 3− charge\n\n(d) the ion with 24 electrons, 30 neutrons, and a 3+ charge",
+          "referenceAnswer": "(a) ¹³³Cs⁺; (b) ¹²⁷I⁻; (c) ³¹P³⁻; (d) ⁵⁷Co³⁺",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-2-3-12-862432",
+          "number": "12",
+          "kind": "exercise",
+          "prompt": "Write the symbol for each of the following ions:\n\n(a) the ion with a 3+ charge, 28 electrons, and a mass number of 71\n\n(b) the ion with 36 electrons, 35 protons, and 45 neutrons\n\n(c) the ion with 86 electrons, 142 neutrons, and a 4+ charge\n\n(d) the ion with a 2+ charge, atomic number 38, and mass number 87",
+          "referenceAnswer": "(a) 71_{31}Ga^{3+}\n(b) 80_{35}Br^{-}\n(c) 228_{82}Pb^{4+}\n(d) 87_{38}Sr^{2+}",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-2-3-13-758784",
+          "number": "13",
+          "kind": "exercise",
+          "prompt": "Open the Build an Atom simulation and click on the Atom icon.\n\n(a) Pick any one of the first 10 elements that you would like to build and state its symbol.\n\n(b) Drag protons, neutrons, and electrons onto the atom template to make an atom of your element.\n\nState the numbers of protons, neutrons, and electrons in your atom, as well as the net charge and mass number.\n\n(c) Click on “Net Charge” and “Mass Number,” check your answers to (b), and correct, if needed.\n\n(d) Predict whether your atom will be stable or unstable. State your reasoning.\n\n(e) Check the “Stable/Unstable” box. Was your answer to (d) correct? If not, first predict what you can do to make a stable atom of your element, and then do it and see if it works. Explain your reasoning.",
+          "referenceAnswer": "(a) Carbon-12, ¹²C; (b) This atom contains six protons and six neutrons. There are six electrons in a neutral ¹²C atom. The net charge of such a neutral atom is zero, and the mass number is 12. (c) The preceding answers are correct. (d) The atom will be stable since C-12 is a stable isotope of carbon. (e) The preceding answer is correct. Other answers for this exercise are possible if a different element of isotope is chosen.",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-2-3-14-819392",
+          "number": "14",
+          "kind": "exercise",
+          "prompt": "Open the Build an Atom simulation.\n(a) Drag protons, neutrons, and electrons onto the atom template to make a neutral atom of Oxygen-16 and give the isotope symbol for this atom.\n\n(b) Now add two more electrons to make an ion and give the symbol for the ion you have created.",
+          "referenceAnswer": "(a) Drag 8 protons, 8 neutrons, and 8 electrons to the template. The isotope symbol is ^{16}_{8}O.\n(b) Adding two more electrons results in an ion with 8 protons, 8 neutrons, and 10 electrons. The symbol for this ion is ^{16}_{8}O^{2-}.",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-2-3-15-886288",
+          "number": "15",
+          "kind": "exercise",
+          "prompt": "Open the Build an Atom simulation.\n(a) Drag protons, neutrons, and electrons onto the atom template to make a neutral atom of Lithium-6 and give the isotope symbol for this atom.\n\n(b) Now remove one electron to make an ion and give the symbol for the ion you have created.",
+          "referenceAnswer": "(a) Lithium-6 contains three protons, three neutrons, and three electrons. The isotope symbol is ⁶Li or 36Li. (b) ⁶Li⁺ or 36Li⁺",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-2-3-16-926528",
+          "number": "16",
+          "kind": "exercise",
+          "prompt": "Determine the number of protons, neutrons, and electrons in the following isotopes that are used in medical diagnoses:\n\n(a) atomic number 9, mass number 18, charge of 1−\n\n(b) atomic number 43, mass number 99, charge of 7+\n\n(c) atomic number 53, atomic mass number 131, charge of 1−\n\n(d) atomic number 81, atomic mass number 201, charge of 1+\n\n(e) Name the elements in parts (a), (b), (c), and (d).",
+          "referenceAnswer": "(a) 9 protons, 9 neutrons, 10 electrons\n(b) 43 protons, 56 neutrons, 36 electrons\n(c) 53 protons, 78 neutrons, 54 electrons\n(d) 81 protons, 120 neutrons, 80 electrons\n(e) (a) Fluorine, (b) Technetium, (c) Iodine, (d) Thallium",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-2-3-17-202528",
+          "number": "17",
+          "kind": "exercise",
+          "prompt": "The following are properties of isotopes of two elements that are essential in our diet. Determine the number of protons, neutrons and electrons in each and name them.\n\n(a) atomic number 26, mass number 58, charge of 2+\n\n(b) atomic number 53, mass number 127, charge of 1−",
+          "referenceAnswer": "(a) Iron, 26 protons, 24 electrons, and 32 neutrons; (b) iodine, 53 protons, 54 electrons, and 74 neutrons",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-2-3-18-872976",
+          "number": "18",
+          "kind": "exercise",
+          "prompt": "Give the number of protons, electrons, and neutrons in neutral atoms of each of the following isotopes:\n\n(a) 510B\n(b) 80199Hg\n(c) 2963Cu\n(d) 613C\n(e) 3477Se",
+          "referenceAnswer": "(a) 5 protons, 5 electrons, 5 neutrons\n(b) 80 protons, 80 electrons, 119 neutrons\n(c) 29 protons, 29 electrons, 34 neutrons\n(d) 6 protons, 6 electrons, 7 neutrons\n(e) 34 protons, 34 electrons, 43 neutrons",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-2-3-19-933584",
+          "number": "19",
+          "kind": "exercise",
+          "prompt": "Give the number of protons, electrons, and neutrons in neutral atoms of each of the following isotopes:\n\n(a) 37Li\n(b) 52125Te\n(c) 47109Ag\n(d) 715N\n(e) 1531P",
+          "referenceAnswer": "(a) 3 protons, 3 electrons, 4 neutrons; (b) 52 protons, 52 electrons, 73 neutrons; (c) 47 protons, 47 electrons, 62 neutrons; (d) 7 protons, 7 electrons, 8 neutrons; (e) 15 protons, 15 electrons, 16 neutrons",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-2-3-20-786800",
+          "number": "20",
+          "kind": "exercise",
+          "prompt": "Open the Isotopes and Atomic Mass simulator and select the Mixtures simulator, hide the “Percent Composition” and “Average Atomic Mass” boxes, and then select the element boron.\n\n(a) Write the symbols of the isotopes of boron that are shown as naturally occurring in significant amounts.\n\n(b) Predict the relative amounts (percentages) of these boron isotopes found in nature. Explain the reasoning behind your choice.\n\n(c) Add isotopes to the black box to make a mixture that matches your prediction in (b). You may drag isotopes from their bins or click on “More” and then move the sliders to the appropriate amounts.\n\n(d) Reveal the “Percent Composition” and “Average Atomic Mass” boxes. How well does your mixture match with your prediction? If necessary, adjust the isotope amounts to match your prediction.\n\n(e) Select “Nature’s” mix of isotopes and compare it to your prediction. How well does your prediction compare with the naturally occurring mixture? Explain. If necessary, adjust your amounts to make them match “Nature’s” amounts as closely as possible.",
+          "referenceAnswer": "(a) ^{10}B and ^{11}B\n(b) Based on typical natural abundances where ^{11}B is dominant (approx. 80%) and ^{10}B is minor (approx. 20%), the prediction would reflect these approximate percentages.\n(c) Adjust the mixture in the simulator to match the predicted percentages.\n(d) The mixture matches the prediction when the percentages are set correctly to match the estimated ratios.\n(e) Nature's mix consists of approximately 19.9% ^{10}B and 80.1% ^{11}B, yielding an average atomic mass of 10.811 amu. The prediction closely aligns with nature's mix if based on standard isotopic abundance data.",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-2-3-21-612912",
+          "number": "21",
+          "kind": "exercise",
+          "prompt": "Repeat Exercise 2.20 using an element that has three naturally occurring isotopes.",
+          "referenceAnswer": "Let us use neon as an example. Since there are three isotopes, there is no way to be sure to accurately predict the abundances to make the total of 20.18 amu average atomic mass. Let us guess that the abundances are 9% Ne-22, 91% Ne-20, and only a trace of Ne-21. The average mass would be 20.18 amu. Checking the nature’s mix of isotopes shows that the abundances are 90.48% Ne-20, 9.25% Ne-22, and 0.27% Ne-21, so our guessed amounts have to be slightly adjusted.",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-2-3-22-300912",
+          "number": "22",
+          "kind": "exercise",
+          "prompt": "An element has the following natural abundances and isotopic masses: 90.92% abundance with 19.99 amu, 0.26% abundance with 20.99 amu, and 8.82% abundance with 21.99 amu. Calculate the average atomic mass of this element.",
+          "referenceAnswer": "Average atomic mass = (0.9092 × 19.99 amu) + (0.0026 × 20.99 amu) + (0.0882 × 21.99 amu) = 18.17488 amu + 0.054574 amu + 1.939518 amu = 20.17 amu",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-2-3-23-798448",
+          "number": "23",
+          "kind": "exercise",
+          "prompt": "Average atomic masses listed by IUPAC are based on a study of experimental results. Bromine has two isotopes, ⁷⁹Br and ⁸¹Br, whose masses (78.9183 and 80.9163 amu, respectively) and abundances (50.69% and 49.31%, respectively) were determined in earlier experiments. Calculate the average atomic mass of bromine based on these experiments.",
+          "referenceAnswer": "79.90 amu",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-2-3-24-704448",
+          "number": "24",
+          "kind": "exercise",
+          "prompt": "Variations in average atomic mass may be observed for elements obtained from different sources. Lithium provides an example of this. The isotopic composition of lithium from naturally occurring minerals is 7.5% ⁶Li and 92.5% ⁷Li, which have masses of 6.01512 amu and 7.01600 amu, respectively. A commercial source of lithium, recycled from a military source, was 3.75% ⁶Li (and the rest ⁷Li). Calculate the average atomic mass values for each of these two sources.",
+          "referenceAnswer": "For naturally occurring lithium: (0.075 x 6.01512 amu) + (0.925 x 7.01600 amu) = 6.94 amu. For the commercial source: (0.0375 x 6.01512 amu) + (0.9625 x 7.01600 amu) = 6.98 amu.",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-2-3-25-116240",
+          "number": "25",
+          "kind": "exercise",
+          "prompt": "The average atomic masses of some elements may vary, depending upon the sources of their ores. Naturally occurring boron consists of two isotopes with accurately known masses (¹⁰B, 10.0129 amu and ¹¹B, 11.00931 amu). The actual atomic mass of boron can vary from 10.807 to 10.819, depending on whether the mineral source is from Turkey or the United States. Calculate the percent abundances leading to the two values of the average atomic masses of boron from these two countries.",
+          "referenceAnswer": "Turkey source: 20.3% (of 10.0129 amu isotope); US source: 19.1% (of 10.0129 amu isotope)",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-2-3-26-055376",
+          "number": "26",
+          "kind": "exercise",
+          "prompt": "The ¹⁸O:¹⁶O abundance ratio in some meteorites is greater than that used to calculate the average atomic mass of oxygen on earth. Is the average mass of an oxygen atom in these meteorites greater than, less than, or equal to that of a terrestrial oxygen atom?",
+          "referenceAnswer": "Greater than. Oxygen-18 is heavier than oxygen-16. A higher abundance of the heavier isotope (¹⁸O) increases the weighted average atomic mass of oxygen in these meteorites compared to terrestrial oxygen.",
+          "answerSource": "ai-solved"
+        }
       ]
     },
     {
@@ -2204,6 +3228,94 @@
           ],
           "correctIndex": 2,
           "explanation": "The molecular formula is C8H16O4. Dividing each subscript by the greatest common divisor, which is 4, gives the simplest whole-number ratio C2H4O."
+        }
+      ],
+      "exercises": [
+        {
+          "id": "exercise-2-4-27-711792",
+          "number": "27",
+          "kind": "exercise",
+          "prompt": "Explain why the symbol for an atom of the element oxygen and the formula for a molecule of oxygen differ.",
+          "referenceAnswer": "The symbol for the element oxygen, O, represents both the element and one atom of oxygen. A molecule of oxygen, O₂, contains two oxygen atoms; the subscript 2 in the formula must be used to distinguish the diatomic molecule from two single oxygen atoms.",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-2-4-28-756048",
+          "number": "28",
+          "kind": "exercise",
+          "prompt": "Explain why the symbol for the element sulfur and the formula for a molecule of sulfur differ.",
+          "referenceAnswer": "The symbol 'S' represents a single atom of the element sulfur. The formula for a molecule of sulfur, S₈, indicates that the elemental form consists of discrete molecules containing eight sulfur atoms bonded together.",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-2-4-29-365408",
+          "number": "29",
+          "kind": "exercise",
+          "prompt": "Write the molecular and empirical formulas of the following compounds:\n\n(a)\n\n(b)\n\n(c)\n\n(d)",
+          "referenceAnswer": "(a) molecular CO₂, empirical CO₂; (b) molecular C₂H₂, empirical CH; (c) molecular C₂H₄, empirical CH₂; (d) molecular H₂SO₄, empirical H₂SO₄",
+          "answerSource": "openstax",
+          "figureUrl": "/course-assets/chemistry-2e/exercises/fs-idm157365408.jpg",
+          "figureCaption": "Figure A shows a carbon atom that forms two, separate double bonds with two oxygen atoms."
+        },
+        {
+          "id": "exercise-2-4-30-487264",
+          "number": "30",
+          "kind": "exercise",
+          "prompt": "Write the molecular and empirical formulas of the following compounds:\n\n(a)\n\n(b)\n\n(c)\n\n(d)",
+          "referenceAnswer": "(a) Molecular formula cannot be determined without structural information. (b) Molecular formula cannot be determined without structural information. (c) Molecular formula cannot be determined without structural information. (d) Molecular formula cannot be determined without structural information.",
+          "answerSource": "ai-solved",
+          "figureUrl": "/course-assets/chemistry-2e/exercises/fs-idp231487264.jpg",
+          "figureCaption": "Figure A shows a structural diagram of four carbon atoms bonded together into a chain. The two carbon atoms on the left form a double bond with each other. All of the remaining carbon atoms form single bonds with each ot"
+        },
+        {
+          "id": "exercise-2-4-31-843712",
+          "number": "31",
+          "kind": "exercise",
+          "prompt": "Determine the empirical formulas for the following compounds:\n\n(a) caffeine, C₈H₁₀N₄O₂\n\n(b) sucrose, C₁₂H₂₂O₁₁\n\n(c) hydrogen peroxide, H₂O₂\n\n(d) glucose, C₆H₁₂O₆\n\n(e) ascorbic acid (vitamin C), C₆H₈O₆",
+          "referenceAnswer": "(a) C₄H₅N₂O; (b) C₁₂H₂₂O₁₁; (c) HO; (d) CH₂O; (e) C₃H₄O₃",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-2-4-32-519568",
+          "number": "32",
+          "kind": "exercise",
+          "prompt": "Determine the empirical formulas for the following compounds:\n\n(a) acetic acid, C₂H₄O₂\n\n(b) citric acid, C₆H₈O₇\n\n(c) hydrazine, N₂H₄\n\n(d) nicotine, C₁₀H₁₄N₂\n\n(e) butane, C₄H₁₀",
+          "referenceAnswer": "(a) CH₂O; (b) C₆H₈O₇; (c) NH₂; (d) C₅H₇N; (e) C₂H₅",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-2-4-33-601824",
+          "number": "33",
+          "kind": "exercise",
+          "prompt": "Write the empirical formulas for the following compounds:\n\n(a)\n\n(b)",
+          "referenceAnswer": "(a) CH₂O; (b) C₂H₄O",
+          "answerSource": "openstax",
+          "figureUrl": "/course-assets/chemistry-2e/exercises/fs-idp2601824.jpg",
+          "figureCaption": "Figure A shows a structural diagram of two carbon atoms that form a single bond with each other. The left carbon forms single bonds with three hydrogen atoms. The right carbon forms a double bond to an oxygen atom and a "
+        },
+        {
+          "id": "exercise-2-4-34-792016",
+          "number": "34",
+          "kind": "exercise",
+          "prompt": "Open the Build a Molecule simulation and select the “Playground” simulator. Select an appropriate atom’s “Kit” to build a molecule with two carbon and six hydrogen atoms. Drag atoms into the space above the “Kit” to make a molecule. A name will appear when you have made an actual molecule that exists (even if it is not the one you want). You can use the scissors tool to separate atoms if you would like to change the connections. Click on “3D” to see the molecule, and look at both the space-filling and ball-and-stick possibilities.\n\n(a) Draw the structural formula of this molecule and state its name.\n\n(b) Can you arrange these atoms in any way to make a different compound?",
+          "referenceAnswer": "(a) The structural formula consists of a central carbon-carbon single bond with three hydrogen atoms attached to each carbon (ethane, CH₃CH₃), named ethane. (b) No, these atoms can only be arranged to form ethane; no other structural isomers exist for C₂H₆.",
+          "answerSource": "ai-solved"
+        },
+        {
+          "id": "exercise-2-4-35-514192",
+          "number": "35",
+          "kind": "exercise",
+          "prompt": "Use the Build a Molecule simulation to repeat Exercise 2.34, but build a molecule with two carbons, six hydrogens, and one oxygen.\n\n(a) Draw the structural formula of this molecule and state its name.\n\n(b) Can you arrange these atoms to make a different molecule? If so, draw its structural formula and state its name.\n\n(c) How are the molecules drawn in (a) and (b) the same? How do they differ? What are they called (the type of relationship between these molecules, not their names).?",
+          "referenceAnswer": "(a) ethanol\n\n(b) methoxymethane, more commonly known as dimethyl ether\n\n(c) These molecules have the same chemical composition (types and number of atoms) but different chemical structures. They are structural isomers.",
+          "answerSource": "openstax"
+        },
+        {
+          "id": "exercise-2-4-36-750976",
+          "number": "36",
+          "kind": "exercise",
+          "prompt": "Use the Build a Molecule simulation to repeat Exercise 2.34, but build a molecule with three carbons, seven hydrogens, and one chlorine.\n\n(a) Draw the structural formula of this molecule and state its name.\n\n(b) Can you arrange these atoms to make a different molecule? If so, draw its structural formula and state its name.\n\n(c) How are the molecules drawn in (a) and (b) the same? How do they differ? What are they called (the type of relationship between these molecules, not their names)?",
+          "referenceAnswer": "(a) CH₃CH₂CH₂Cl, 1-chloropropane. (b) Yes, CH₃CH(Cl)CH₃, 2-chloropropane. (c) They have the same molecular formula (C₃H₇Cl) and mass, but differ in the connectivity of their atoms (the position of the chlorine atom). They are structural isomers.",
+          "answerSource": "ai-solved"
         }
       ]
     }

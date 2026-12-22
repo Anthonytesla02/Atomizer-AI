@@ -10,11 +10,28 @@ import {
   X,
 } from 'lucide-react';
 import { useState } from 'react';
-import type { CourseProgress, CourseRecord, LessonData } from '../types/course';
-import { calculateCourseProgress, isLessonUnlocked } from '../utils/studyLogic';
+import type {
+  CourseProgress,
+  CourseRecord,
+  ExerciseSubmissionRecord,
+  LessonData,
+  SavedQuizAttempt,
+} from '../types/course';
+import {
+  loadSavedQuizAttempt,
+  pickNewerQuizAttempt,
+} from '../utils/sessionPersistence';
+import {
+  calculateCourseProgress,
+  computeExerciseProgress,
+  isLessonUnlocked,
+  QUIZ_PASS_THRESHOLD,
+} from '../utils/studyLogic';
+import { PracticeExercisesSection } from './PracticeExercisesSection';
 import { LessonSkeleton } from './SkeletonLoader';
 
 interface LessonReaderProps {
+  scopeId: string;
   course: CourseRecord;
   lessons: LessonData[];
   loadingLessons: boolean;
@@ -22,10 +39,13 @@ interface LessonReaderProps {
   progress: CourseProgress;
   onSelectLesson: (index: number) => void;
   onStartQuiz: (lesson: LessonData) => void;
+  onSaveExercisePosition: (lessonId: string, index: number) => void;
+  onSaveExerciseSubmission: (lessonId: string, record: ExerciseSubmissionRecord) => void;
   onBackToLibrary: () => void;
 }
 
 export function LessonReader({
+  scopeId,
   course,
   lessons,
   loadingLessons,
@@ -33,6 +53,8 @@ export function LessonReader({
   progress,
   onSelectLesson,
   onStartQuiz,
+  onSaveExercisePosition,
+  onSaveExerciseSubmission,
   onBackToLibrary,
 }: LessonReaderProps) {
   const [showSourceCapture, setShowSourceCapture] = useState(false);
@@ -47,6 +69,20 @@ export function LessonReader({
     ? progress.completedLessonIds.includes(activeLesson.id)
     : false;
   const quizRecord = activeLesson ? progress.quizResults[activeLesson.id] : undefined;
+  const lessonExerciseSubs = activeLesson
+    ? progress.exerciseSubmissions?.[activeLesson.id] || {}
+    : {};
+  const exerciseSummary = activeLesson
+    ? computeExerciseProgress(activeLesson.exercises, lessonExerciseSubs, QUIZ_PASS_THRESHOLD)
+    : computeExerciseProgress([], {});
+  const hasExercises = exerciseSummary.total > 0;
+  const canTakeQuiz = !hasExercises || exerciseSummary.passed || isCompleted;
+  const resumableQuizAttempt: SavedQuizAttempt | null = activeLesson
+    ? pickNewerQuizAttempt(
+        loadSavedQuizAttempt(scopeId, course.id, activeLesson.id),
+        progress.quizDrafts?.[activeLesson.id] ?? null
+      )
+    : null;
 
   const nextIndex = activeLessonIndex + 1;
   const hasNext = nextIndex < lessons.length;
@@ -407,26 +443,55 @@ export function LessonReader({
                 ))}
               </div>
 
+              {/* OpenStax Conceptual Questions & Problems & Exercises Workbook */}
+              {hasExercises && (
+                <PracticeExercisesSection
+                  scopeId={scopeId}
+                  courseId={course.id}
+                  lesson={activeLesson}
+                  submissions={lessonExerciseSubs}
+                  savedPosition={progress.exercisePositions?.[activeLesson.id] ?? null}
+                  onSavePosition={onSaveExercisePosition}
+                  onSaveSubmission={onSaveExerciseSubmission}
+                  onUnlockIfComplete={() => {}}
+                />
+              )}
+
               {/* End-of-Topic Mastery Gate */}
               <footer className="bg-white border border-[#182230]/10 rounded-2xl p-6 md:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="space-y-1">
                   <h2 className="text-lg font-semibold text-[#182230]">
-                    {isCompleted ? 'Topic Completed' : 'Ready to Unlock the Next Topic?'}
+                    {isCompleted
+                      ? 'Topic Completed'
+                      : canTakeQuiz
+                        ? 'Ready to Unlock the Next Topic?'
+                        : 'Finish the Practice Workbook First'}
                   </h2>
                   <p className="text-sm text-[#182230]/70">
                     {isCompleted
                       ? 'You passed this topic mastery check. You can retake a fresh randomized quiz or continue forward.'
-                      : 'Answer randomized questions one by one (70% needed) to complete this topic and unlock the next lesson.'}
+                      : !canTakeQuiz
+                        ? exerciseSummary.allGraded
+                          ? `All ${exerciseSummary.total} questions graded (${exerciseSummary.avgScorePct}% average). Revise missed questions to reach ${QUIZ_PASS_THRESHOLD}% and unlock the Mastery Check.`
+                          : `Complete and grade all ${exerciseSummary.total} OpenStax questions one by one (${exerciseSummary.gradedCount}/${exerciseSummary.total} graded) to unlock the Mastery Check and next topic.`
+                        : 'Answer randomized questions one by one (70% needed) to complete this topic and unlock the next lesson.'}
                   </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-3 shrink-0">
                   <button
                     type="button"
+                    disabled={!canTakeQuiz}
                     onClick={() => onStartQuiz(activeLesson)}
-                    className="min-h-[48px] px-5 py-3 bg-[#1D4ED8] text-white text-sm font-semibold rounded-xl hover:bg-[#1D4ED8]/90 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    className="min-h-[48px] px-5 py-3 bg-[#1D4ED8] text-white text-sm font-semibold rounded-xl hover:bg-[#1D4ED8]/90 disabled:bg-[#182230]/15 disabled:text-[#182230]/45 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
                   >
-                    {isCompleted ? 'Retake Mastery Check' : 'Take Topic Mastery Check'}
+                    {resumableQuizAttempt && canTakeQuiz
+                      ? `Resume Mastery Check (Q${resumableQuizAttempt.currentIndex + 1}/${resumableQuizAttempt.questions.length})`
+                      : isCompleted
+                        ? 'Retake Mastery Check'
+                        : canTakeQuiz
+                          ? 'Take Topic Mastery Check'
+                          : `Workbook ${exerciseSummary.gradedCount}/${exerciseSummary.total}`}
                   </button>
 
                   {hasNext && nextUnlocked && (

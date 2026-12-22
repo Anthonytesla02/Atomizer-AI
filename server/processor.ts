@@ -14,6 +14,7 @@ import type {
   FullCourseBundle,
   LessonChunk,
   LessonData,
+  PracticeExercise,
   QuizQuestion,
 } from '../src/types/course.ts';
 import {
@@ -22,6 +23,13 @@ import {
   splitTextIntoTocSections,
   validateOpenStaxUrl,
 } from '../src/utils/studyLogic.ts';
+import { solveExerciseBatchWithGemini } from './exerciseGrader.ts';
+import {
+  extractSectionCode,
+  fetchOpenStaxChapterExercises,
+  type ParsedOpenStaxExercise,
+  toPracticeExercise,
+} from './openstaxExercises.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -90,6 +98,18 @@ const lessonSchema = {
         required: ['question', 'options', 'correctIndex', 'explanation'],
       },
     },
+    exercises: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          kind: { type: 'string' },
+          prompt: { type: 'string' },
+          referenceAnswer: { type: 'string' },
+        },
+        required: ['kind', 'prompt', 'referenceAnswer'],
+      },
+    },
   },
   required: ['estimatedMinutes', 'learningObjectives', 'chunks', 'quizPool'],
 };
@@ -106,6 +126,7 @@ async function generateStructuredLesson(params: {
   learningObjectives: string[];
   chunks: LessonChunk[];
   quizPool: QuizQuestion[];
+  exercises: PracticeExercise[];
 }> {
   if (!process.env.GEMINI_API_KEY) {
     throw new Error('GEMINI_API_KEY is not configured on the server.');
@@ -131,7 +152,8 @@ Output requirements:
    - formulaText: key formula/equation if present (empty string if none)
    - exampleTitle & exampleWalkthrough: step-by-step worked example if present (empty strings if none)
    - captureIds: array of capture IDs from the list above belonging in this chunk
-3. quizPool: 5 distinct multiple-choice questions testing this lesson, each with 4 concise options, correctIndex (0-3), and a clear 1-2 sentence explanation.`;
+3. quizPool: 5 distinct multiple-choice questions testing this lesson, each with 4 concise options, correctIndex (0-3), and a clear 1-2 sentence explanation.
+4. exercises: 3 open-ended Conceptual Questions or Problems/Exercises (with kind = "conceptual" or "problem") based strictly on this lesson, each with a clear prompt and accurate referenceAnswer with units/reasoning.`;
 
   const modelsToTry = ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'];
   let outputText = '';
@@ -191,6 +213,11 @@ Output requirements:
       correctIndex: number;
       explanation: string;
     }>;
+    exercises?: Array<{
+      kind?: string;
+      prompt: string;
+      referenceAnswer: string;
+    }>;
   };
 
   const slugBase = sanitizeDocId(params.title, 'lesson');
@@ -232,11 +259,24 @@ Output requirements:
     explanation: q.explanation,
   }));
 
+  const exercises: PracticeExercise[] = (parsed.exercises || [])
+    .filter((ex) => ex.prompt?.trim() && ex.referenceAnswer?.trim())
+    .slice(0, 5)
+    .map((ex, idx) => ({
+      id: `${slugBase}-ex-${idx + 1}`,
+      number: String(idx + 1),
+      kind: ex.kind === 'problem' ? 'problem' : ex.kind === 'exercise' ? 'exercise' : 'conceptual',
+      prompt: ex.prompt.trim(),
+      referenceAnswer: ex.referenceAnswer.trim(),
+      answerSource: 'ai-solved',
+    }));
+
   return {
     estimatedMinutes: Math.max(2, Math.min(20, Number(parsed.estimatedMinutes) || 5)),
     learningObjectives: (parsed.learningObjectives || []).slice(0, 5),
     chunks,
     quizPool,
+    exercises,
   };
 }
 
@@ -377,6 +417,7 @@ export async function processUploadedDocument(params: {
       learningObjectives: structured.learningObjectives,
       chunks: structured.chunks,
       quizPool: structured.quizPool,
+      exercises: structured.exercises,
     });
   }
 
@@ -717,6 +758,7 @@ export async function processOpenStaxLink(params: {
         learningObjectives: structured.learningObjectives,
         chunks: structured.chunks,
         quizPool: structured.quizPool,
+        exercises: structured.exercises,
       });
     }
   } finally {
@@ -725,6 +767,67 @@ export async function processOpenStaxLink(params: {
     } catch {
       // ignore close errors
     }
+  }
+
+  // Enrich with real verbatim OpenStax Conceptual Questions, Problems & Exercises + Answer Key
+  try {
+    params.onProgress?.({
+      stage: 'transforming',
+      message: `Importing OpenStax Conceptual Questions & Problems & Exercises for Chapter ${chapterNum}...`,
+      processedPages: lessons.length,
+      totalPages: lessons.length,
+    });
+    const chapterExercises = await fetchOpenStaxChapterExercises({
+      bookSlug,
+      chapterNumber: chapterNum,
+      downloadFigures: true,
+      courseAssetSlug: courseId,
+    });
+
+    if (chapterExercises.length > 0) {
+      const bySection = new Map<string, ParsedOpenStaxExercise[]>();
+      for (const ex of chapterExercises) {
+        if (!ex.sectionCode) continue;
+        const arr = bySection.get(ex.sectionCode) || [];
+        arr.push(ex);
+        bySection.set(ex.sectionCode, arr);
+      }
+
+      const toSolve: ParsedOpenStaxExercise[] = [];
+      for (const l of lessons) {
+        const secCode = extractSectionCode(l.title) || extractSectionCode(l.id);
+        if (!secCode) continue;
+        for (const item of bySection.get(secCode) || []) {
+          if (!item.officialAnswer) toSolve.push(item);
+        }
+      }
+
+      const solvedMap = new Map<string, string>();
+      for (let i = 0; i < toSolve.length; i += 10) {
+        const chunk = toSolve.slice(i, i + 10);
+        const solved = await solveExerciseBatchWithGemini({
+          bookTitle,
+          items: chunk.map((x) => ({ id: x.id, kind: x.kind, prompt: x.prompt })),
+        }).catch(() => new Map<string, string>());
+        for (const [k, v] of solved.entries()) solvedMap.set(k, v);
+      }
+
+      for (const l of lessons) {
+        const secCode = extractSectionCode(l.title) || extractSectionCode(l.id);
+        if (!secCode) continue;
+        const matched = bySection.get(secCode) || [];
+        if (matched.length > 0) {
+          l.exercises = matched.map((item) =>
+            toPracticeExercise(
+              item,
+              solvedMap.get(item.id) || `Review the core principles in ${l.title} and verify each step.`
+            )
+          );
+        }
+      }
+    }
+  } catch {
+    // Keep generated lesson exercises cleanly if chapter exercise page is unavailable
   }
 
   const chapterMap = new Map<string, string[]>();

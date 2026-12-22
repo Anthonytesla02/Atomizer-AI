@@ -68,7 +68,6 @@ export async function saveCourseBundleToFirestore(
   const path = `courses/${courseId}`;
 
   try {
-    const batch = writeBatch(db);
     const courseRef = doc(db, 'courses', courseId);
 
     const coursePayload: Record<string, unknown> = {
@@ -89,38 +88,28 @@ export async function saveCourseBundleToFirestore(
       coursePayload.sourceUrl = bundle.course.sourceUrl.slice(0, 500);
     }
 
-    batch.set(courseRef, coursePayload);
+    // Write course doc + lessons in safe chunks (Firestore max 500 ops/batch)
+    const firstBatch = writeBatch(db);
+    firstBatch.set(courseRef, coursePayload);
 
-    for (const lesson of bundle.lessons) {
+    const CHUNK = 80;
+    const firstLessons = bundle.lessons.slice(0, CHUNK);
+    for (const lesson of firstLessons) {
       const lessonId = sanitizeDocId(lesson.id, `lesson-${lesson.order + 1}`);
       const lessonRef = doc(db, 'courses', courseId, 'lessons', lessonId);
-      const lessonPayload: Record<string, unknown> = {
-        id: lessonId,
-        courseId,
-        ownerId: uid,
-        order: lesson.order,
-        chapterTitle: lesson.chapterTitle.slice(0, 200),
-        title: lesson.title.slice(0, 240),
-        rawText: lesson.rawText.slice(0, 24000),
-        estimatedMinutes: lesson.estimatedMinutes,
-        learningObjectives: lesson.learningObjectives,
-        chunks: lesson.chunks,
-        quizPool: lesson.quizPool,
-        createdAt: serverTimestamp(),
-      };
-      if (lesson.sourceUrl) {
-        lessonPayload.sourceUrl = lesson.sourceUrl.slice(0, 500);
-      }
-      if (lesson.fullPageImageUrl) {
-        lessonPayload.fullPageImageUrl = lesson.fullPageImageUrl.slice(0, 500);
-      }
-      if (lesson.exercises && lesson.exercises.length > 0) {
-        lessonPayload.exercises = lesson.exercises.slice(0, 80);
-      }
-      batch.set(lessonRef, lessonPayload);
+      firstBatch.set(lessonRef, buildLessonPayload(courseId, uid, lesson, lessonId));
     }
+    await firstBatch.commit();
 
-    await batch.commit();
+    for (let i = CHUNK; i < bundle.lessons.length; i += CHUNK) {
+      const batch = writeBatch(db);
+      for (const lesson of bundle.lessons.slice(i, i + CHUNK)) {
+        const lessonId = sanitizeDocId(lesson.id, `lesson-${lesson.order + 1}`);
+        const lessonRef = doc(db, 'courses', courseId, 'lessons', lessonId);
+        batch.set(lessonRef, buildLessonPayload(courseId, uid, lesson, lessonId));
+      }
+      await batch.commit();
+    }
 
     return {
       ...bundle.course,
@@ -132,6 +121,100 @@ export async function saveCourseBundleToFirestore(
     };
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+function buildLessonPayload(
+  courseId: string,
+  uid: string,
+  lesson: LessonData,
+  lessonId: string
+): Record<string, unknown> {
+  const payload: Record<string, unknown> = {
+    id: lessonId,
+    courseId,
+    ownerId: uid,
+    order: lesson.order,
+    chapterTitle: lesson.chapterTitle.slice(0, 200),
+    title: lesson.title.slice(0, 240),
+    rawText: lesson.rawText.slice(0, 24000),
+    estimatedMinutes: lesson.estimatedMinutes,
+    learningObjectives: lesson.learningObjectives,
+    chunks: lesson.chunks,
+    quizPool: lesson.quizPool,
+    createdAt: serverTimestamp(),
+  };
+  if (lesson.sourceUrl) {
+    payload.sourceUrl = lesson.sourceUrl.slice(0, 500);
+  }
+  if (lesson.fullPageImageUrl) {
+    payload.fullPageImageUrl = lesson.fullPageImageUrl.slice(0, 500);
+  }
+  if (lesson.exercises && lesson.exercises.length > 0) {
+    payload.exercises = lesson.exercises.slice(0, 120);
+  }
+  return payload;
+}
+
+/**
+ * Upgrades an existing default course in Firestore when a newer bundled edition
+ * ships more lessons (e.g., expanding Chemistry 2e from 2 chapters to all 21),
+ * creating only missing lesson documents and preserving all user progress.
+ */
+export async function upgradeDefaultCourseIfNeeded(
+  uid: string,
+  existingCourse: CourseRecord,
+  defaultBundle: FullCourseBundle
+): Promise<CourseRecord> {
+  if (existingCourse.totalPages >= defaultBundle.lessons.length) {
+    return existingCourse;
+  }
+  const courseId = existingCourse.id;
+  const path = `courses/${courseId}`;
+  try {
+    const existingSnap = await getDocs(
+      query(collection(db, 'courses', courseId, 'lessons'), where('ownerId', '==', uid), limit(300))
+    );
+    const existingIds = new Set(existingSnap.docs.map((d) => d.id));
+    const missing = defaultBundle.lessons.filter(
+      (l) => !existingIds.has(sanitizeDocId(l.id, `lesson-${l.order + 1}`))
+    );
+
+    const CHUNK = 80;
+    for (let i = 0; i < missing.length; i += CHUNK) {
+      const batch = writeBatch(db);
+      for (const lesson of missing.slice(i, i + CHUNK)) {
+        const lessonId = sanitizeDocId(lesson.id, `lesson-${lesson.order + 1}`);
+        const lessonRef = doc(db, 'courses', courseId, 'lessons', lessonId);
+        batch.set(lessonRef, buildLessonPayload(courseId, uid, lesson, lessonId));
+      }
+      await batch.commit();
+    }
+
+    await setDoc(
+      doc(db, 'courses', courseId),
+      {
+        subtitle: defaultBundle.course.subtitle.slice(0, 600),
+        totalPages: defaultBundle.lessons.length,
+        processedPages: defaultBundle.lessons.length,
+        chapters: defaultBundle.course.chapters,
+        status: 'ready',
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+
+    return {
+      ...existingCourse,
+      subtitle: defaultBundle.course.subtitle,
+      totalPages: defaultBundle.lessons.length,
+      processedPages: defaultBundle.lessons.length,
+      chapters: defaultBundle.course.chapters,
+      status: 'ready',
+    };
+  } catch (err) {
+    console.warn(`Could not auto-upgrade default course ${path}:`, err);
+    return existingCourse;
   }
 }
 
@@ -171,14 +254,23 @@ export async function deleteCourseFromFirestore(uid: string, courseId: string): 
   const path = `courses/${cleanCourseId}`;
   try {
     const lessonsSnap = await getDocs(
-      query(collection(db, 'courses', cleanCourseId, 'lessons'), where('ownerId', '==', uid), limit(100))
+      query(collection(db, 'courses', cleanCourseId, 'lessons'), where('ownerId', '==', uid), limit(300))
     );
-    const batch = writeBatch(db);
-    for (const d of lessonsSnap.docs) {
-      batch.delete(d.ref);
+    const docs = lessonsSnap.docs;
+    const CHUNK = 200;
+    for (let i = 0; i < docs.length; i += CHUNK) {
+      const batch = writeBatch(db);
+      for (const d of docs.slice(i, i + CHUNK)) {
+        batch.delete(d.ref);
+      }
+      if (i + CHUNK >= docs.length) {
+        batch.delete(doc(db, 'courses', cleanCourseId));
+      }
+      await batch.commit();
     }
-    batch.delete(doc(db, 'courses', cleanCourseId));
-    await batch.commit();
+    if (docs.length === 0) {
+      await deleteDoc(doc(db, 'courses', cleanCourseId));
+    }
     await deleteDoc(doc(db, 'users', uid, 'progress', cleanCourseId)).catch(() => {});
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
@@ -221,7 +313,7 @@ export async function fetchCourseLessonsFromFirestore(
 ): Promise<LessonData[]> {
   const path = `courses/${courseId}/lessons`;
   try {
-    const q = query(collection(db, 'courses', courseId, 'lessons'), where('ownerId', '==', uid), limit(100));
+    const q = query(collection(db, 'courses', courseId, 'lessons'), where('ownerId', '==', uid), limit(300));
     const snap = await getDocs(q);
     const list = snap.docs.map((d) => {
       const data = d.data() as Record<string, unknown>;

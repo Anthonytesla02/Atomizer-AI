@@ -27,6 +27,7 @@ import {
   saveCourseBundleToFirestore,
   saveUserProgressToFirestore,
   syncUserProfile,
+  upgradeDefaultCourseIfNeeded,
 } from './lib/courseStore';
 import {
   auth,
@@ -309,13 +310,21 @@ function StudyApp() {
 
           for (const bundle of DEFAULT_BUNDLES) {
             if (dismissed.has(bundle.course.id)) continue;
-            const alreadyExists = finalCourses.some(
+            const existingMatch = finalCourses.find(
               (c) => c.id === bundle.course.id || c.id.startsWith(`${bundle.course.id}-`)
             );
-            if (!alreadyExists) {
+            if (!existingMatch) {
               const ensured = await ensureDefaultCourseInFirestore(nextUser.uid, bundle);
               finalCourses = [...finalCourses, ensured];
               newLessons[ensured.id] = bundle.lessons;
+            } else if (existingMatch.totalPages < bundle.lessons.length) {
+              const upgraded = await upgradeDefaultCourseIfNeeded(
+                nextUser.uid,
+                existingMatch,
+                bundle
+              );
+              finalCourses = finalCourses.map((c) => (c.id === upgraded.id ? upgraded : c));
+              newLessons[upgraded.id] = bundle.lessons;
             }
           }
 

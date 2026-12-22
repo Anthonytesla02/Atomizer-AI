@@ -166,7 +166,6 @@ export function CourseLibrary({
                   ? Math.round((completedCount / course.totalPages) * 100)
                   : 0;
               const isReady = course.status === 'ready';
-              const isSample = course.id.startsWith('openstax-chemistry-2e');
 
               return (
                 <article
@@ -185,7 +184,6 @@ export function CourseLibrary({
                     <div className="p-5 space-y-3">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 text-xs text-[#182230]/60 font-mono tabular-nums">
-                          {isSample && <span className="text-[#1D4ED8] font-semibold">SAMPLE ·</span>}
                           <span className="uppercase">{course.sourceType}</span>
                           <span aria-hidden="true">·</span>
                           <span>{course.totalPages} lessons</span>

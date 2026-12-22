@@ -60,7 +60,7 @@ service cloud.firestore {
         && (!('sourceUrl' in data) || (data.sourceUrl is string && data.sourceUrl.size() <= 500))
         && data.coverImage is string && data.coverImage.size() <= 500
         && data.status in ['processing', 'ready', 'error']
-        && data.totalPages is int && data.totalPages >= 1 && data.totalPages <= 100
+        && data.totalPages is int && data.totalPages >= 1 && data.totalPages <= 300
         && data.processedPages is int && data.processedPages >= 0 && data.processedPages <= data.totalPages
         && data.chapters is list && data.chapters.size() <= 50
         && (data.chapters.size() == 0 || data.chapters[0] is map)
@@ -82,7 +82,7 @@ service cloud.firestore {
         && data.courseId == courseId
         && isValidId(data.ownerId)
         && data.ownerId == request.auth.uid
-        && data.order is int && data.order >= 0 && data.order <= 200
+        && data.order is int && data.order >= 0 && data.order <= 300
         && data.chapterTitle is string && data.chapterTitle.size() >= 1 && data.chapterTitle.size() <= 200
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
         && (!('sourceUrl' in data) || (data.sourceUrl is string && data.sourceUrl.size() <= 500))
@@ -95,7 +95,7 @@ service cloud.firestore {
         && data.chunks[0] is map
         && data.quizPool is list && data.quizPool.size() >= 1 && data.quizPool.size() <= 20
         && data.quizPool[0] is map
-        && (!('exercises' in data) || (data.exercises is list && data.exercises.size() <= 80))
+        && (!('exercises' in data) || (data.exercises is list && data.exercises.size() <= 120))
         && data.createdAt is timestamp;
     }
 
@@ -106,7 +106,7 @@ service cloud.firestore {
         && data.courseId == courseId
         && isValidId(data.ownerId)
         && data.ownerId == request.auth.uid
-        && data.completedLessonIds is list && data.completedLessonIds.size() <= 200
+        && data.completedLessonIds is list && data.completedLessonIds.size() <= 400
         && (data.completedLessonIds.size() == 0 || data.completedLessonIds[0] is string)
         && data.quizResults is map
         && (!('exerciseSubmissions' in data) || data.exerciseSubmissions is map)
@@ -163,12 +163,11 @@ service cloud.firestore {
         && isVerified()
         && isValidCourse(incoming())
         && existing().ownerId == request.auth.uid
-        && existing().status != 'ready'
         && incoming().id == existing().id
         && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['processedPages', 'status', 'chapters', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['subtitle', 'totalPages', 'processedPages', 'status', 'chapters', 'updatedAt']);
       allow delete: if isValidId(courseId) && isVerified() && existing().ownerId == request.auth.uid;
 
       match /lessons/{lessonId} {

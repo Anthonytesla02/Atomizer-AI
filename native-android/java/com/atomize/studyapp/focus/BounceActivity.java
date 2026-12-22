@@ -13,13 +13,17 @@ import com.atomize.studyapp.MainActivity;
 import com.atomize.studyapp.R;
 
 /**
- * Full-screen native bounce page displaying a fresh, rotating tough-love motivation
- * message on every single interception.
+ * Fallback full-screen uncloseable bounce screen matching FocusOverlayManager.
+ * Cannot be dismissed via Back or Home button — only "Take a Lesson" proceeds.
  */
 public class BounceActivity extends Activity {
     public static final String EXTRA_APP_LABEL = "extra_app_label";
     public static final String EXTRA_SOURCE = "extra_source";
+    public static final String EXTRA_COURSE_ID = "extra_course_id";
+    public static final String EXTRA_COURSE_TITLE = "extra_course_title";
+    public static final String EXTRA_LESSON_ID = "extra_lesson_id";
     public static final String EXTRA_NEXT_LESSON = "extra_next_lesson";
+    public static final String EXTRA_OPEN_STUDY = "open_study_from_bounce";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -27,10 +31,10 @@ public class BounceActivity extends Activity {
 
         Window window = getWindow();
         if (window != null) {
-            window.setStatusBarColor(Color.parseColor("#F7F8FA"));
-            window.setNavigationBarColor(Color.parseColor("#F7F8FA"));
+            window.setStatusBarColor(Color.parseColor("#0F172A"));
+            window.setNavigationBarColor(Color.parseColor("#0F172A"));
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+                window.getDecorView().setSystemUiVisibility(0);
             }
         }
 
@@ -48,14 +52,29 @@ public class BounceActivity extends Activity {
     private void renderIntent(Intent intent) {
         String appLabel = intent != null ? intent.getStringExtra(EXTRA_APP_LABEL) : null;
         String source = intent != null ? intent.getStringExtra(EXTRA_SOURCE) : "app";
+        String courseId = intent != null ? intent.getStringExtra(EXTRA_COURSE_ID) : null;
+        String courseTitle = intent != null ? intent.getStringExtra(EXTRA_COURSE_TITLE) : null;
+        String lessonId = intent != null ? intent.getStringExtra(EXTRA_LESSON_ID) : null;
         String nextLesson = intent != null ? intent.getStringExtra(EXTRA_NEXT_LESSON) : null;
 
         if (appLabel == null || appLabel.trim().isEmpty()) {
             appLabel = "adult".equalsIgnoreCase(source) ? "Adult content" : "This app";
         }
+        if (courseId == null || courseId.trim().isEmpty()) {
+            courseId = FocusLockPrefs.getNextCourseId(this);
+        }
+        if (courseTitle == null || courseTitle.trim().isEmpty()) {
+            courseTitle = FocusLockPrefs.getNextCourseTitle(this);
+        }
+        if (lessonId == null || lessonId.trim().isEmpty()) {
+            lessonId = FocusLockPrefs.getNextLessonId(this);
+        }
         if (nextLesson == null || nextLesson.trim().isEmpty()) {
             nextLesson = FocusLockPrefs.getNextLessonTitle(this);
         }
+
+        final String finalCourseId = courseId;
+        final String finalLessonId = lessonId;
 
         String motivationLine = FocusLockPrefs.nextBounceMessage(this, appLabel, source);
 
@@ -63,9 +82,9 @@ public class BounceActivity extends Activity {
         TextView titleView = findViewById(R.id.bounce_title);
         TextView quoteView = findViewById(R.id.bounce_quote);
         TextView bodyView = findViewById(R.id.bounce_body);
+        TextView courseView = findViewById(R.id.bounce_course_name);
         TextView lessonView = findViewById(R.id.bounce_lesson_name);
         Button studyBtn = findViewById(R.id.bounce_study_button);
-        Button homeBtn = findViewById(R.id.bounce_home_button);
 
         boolean isAdult = "adult".equalsIgnoreCase(source);
         boolean fromBrowser = "browser".equalsIgnoreCase(source);
@@ -73,40 +92,38 @@ public class BounceActivity extends Activity {
         kickerView.setText(isAdult ? "Adult Content Blocker" : "Daily Focus Lock");
         titleView.setText(
                 isAdult
-                        ? "Explicit site blocked"
+                        ? "Explicit content blocked"
                         : fromBrowser
-                                ? appLabel + " in browser is locked for today"
-                                : appLabel + " is locked for today"
+                                ? appLabel + " in browser is locked until you study"
+                                : appLabel + " is locked until you study"
         );
         quoteView.setText("\"" + motivationLine + "\"");
         bodyView.setText(
                 isAdult
-                        ? "Explicit content is blocked across your device browsers. You can manage this protection inside Atomize Focus Lock settings."
-                        : "Finish your current lesson and pass the topic test with 70% or higher. Once you pass, all blocked social apps unlock automatically until midnight."
+                        ? "Explicit websites and searches are blocked across your browsers. Tap below to close this tab and return to today's lesson."
+                        : "You cannot dismiss this screen until you study. Complete today's lesson and pass its quiz with 70% or higher to unlock your social apps until midnight."
         );
-        lessonView.setText("Next lesson: " + nextLesson);
+        courseView.setText(courseTitle.toUpperCase());
+        lessonView.setText(nextLesson);
 
         studyBtn.setOnClickListener(v -> {
+            FocusLockPrefs.markPendingStudyLaunch(this, finalCourseId, finalLessonId);
             Intent launchAtomize = new Intent(this, MainActivity.class);
-            launchAtomize.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-            launchAtomize.putExtra("open_study_from_bounce", true);
+            launchAtomize.addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK
+                            | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                            | Intent.FLAG_ACTIVITY_SINGLE_TOP
+            );
+            launchAtomize.putExtra(EXTRA_OPEN_STUDY, true);
+            launchAtomize.putExtra(EXTRA_COURSE_ID, finalCourseId);
+            launchAtomize.putExtra(EXTRA_LESSON_ID, finalLessonId);
             startActivity(launchAtomize);
             finish();
         });
-
-        homeBtn.setOnClickListener(v -> goHome());
     }
 
     @Override
     public void onBackPressed() {
-        goHome();
-    }
-
-    private void goHome() {
-        Intent home = new Intent(Intent.ACTION_MAIN);
-        home.addCategory(Intent.CATEGORY_HOME);
-        home.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        startActivity(home);
-        finish();
+        // Intentionally blocked: user must tap "Take a Lesson"
     }
 }

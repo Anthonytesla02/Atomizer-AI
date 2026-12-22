@@ -37,6 +37,7 @@ import {
 } from './lib/firebase';
 import {
   clearNativePendingBounce,
+  clearNativePendingStudyLaunch,
   fetchNativeBypassLogs,
   fetchNativeFocusStatus,
   loadFocusLockState,
@@ -55,6 +56,7 @@ import {
   type FocusLockNativeStatus,
   type FocusLockState,
   pickNextBounceMessage,
+  selectDailyStudyTarget,
 } from './utils/focusLock';
 import {
   clearCourseSessionArtifacts,
@@ -233,6 +235,7 @@ function StudyApp() {
     appLabel: string;
     source: 'app' | 'browser' | 'adult';
     message: string;
+    isPreview: boolean;
   } | null>(null);
   const [clockTick, setClockTick] = useState(() => Date.now());
   const lastActivityWriteRef = useRef<number>(0);
@@ -288,8 +291,8 @@ function StudyApp() {
       setFocusLockState(loadFocusLockState(scopeId));
 
       const params = new URLSearchParams(window.location.search);
-      const hasQueryOverride = params.get('autostart') === '1' || Boolean(params.get('bounce'));
-      const savedSession = !hasQueryOverride ? loadSavedStudySession(scopeId) : null;
+      const isAutostart = params.get('autostart') === '1';
+      const savedSession = !isAutostart ? loadSavedStudySession(scopeId) : null;
 
       if (nextUser) {
         setLoadingCourses(true);
@@ -374,7 +377,7 @@ function StudyApp() {
           setProgressMap(cloudProgress);
           setActiveCourseId(restoredCourseId);
           setActiveLessonIndex(restoredLessonIdx);
-          if (!hasQueryOverride && savedSession) {
+          if (!isAutostart && savedSession) {
             setView(restoredView);
             setQuizLesson(restoredQuizLesson);
           }
@@ -441,7 +444,7 @@ function StudyApp() {
         setProgressMap(guest.progressMap);
         setActiveCourseId(restoredCourseId);
         setActiveLessonIndex(restoredLessonIdx);
-        if (!hasQueryOverride && savedSession) {
+        if (!isAutostart && savedSession) {
           setView(restoredView);
           setQuizLesson(restoredQuizLesson);
         }
@@ -515,7 +518,7 @@ function StudyApp() {
         source,
         lastIndex: focusLockState.lastBounceMessageIndex,
       });
-      setBouncePreview({ appLabel: cleanLabel, source, message: picked.message });
+      setBouncePreview({ appLabel: cleanLabel, source, message: picked.message, isPreview: false });
     }
   }, [authReady, loadingCourses, courses]);
 
@@ -600,17 +603,66 @@ function StudyApp() {
     quizLesson?.id,
   ]);
 
-  const nextRequiredLessonTitle = useMemo(() => {
-    if (activeLessons.length === 0) return activeCourse?.title || 'Your first lesson';
-    const nextUncompleted = activeLessons.find(
-      (l) => !activeProgress.completedLessonIds.includes(l.id)
-    );
-    return nextUncompleted?.title || activeLessons[0].title;
-  }, [activeLessons, activeProgress.completedLessonIds, activeCourse]);
+  const dailyStudyTarget = useMemo(
+    () =>
+      selectDailyStudyTarget({
+        courses,
+        lessonsByCourse,
+        progressMap,
+        activeCourseId: activeCourse?.id,
+      }),
+    [courses, lessonsByCourse, progressMap, activeCourse?.id]
+  );
+
+  const nextRequiredLessonTitle = dailyStudyTarget?.lessonTitle || activeCourse?.title || 'Your first lesson';
+  const nextRequiredCourseTitle = dailyStudyTarget?.courseTitle || activeCourse?.title;
 
   const focusLockStatus = useMemo(
     () => computeFocusLockStatus(focusLockState, new Date(clockTick)),
     [focusLockState, clockTick]
+  );
+
+  const openLessonDirectly = useCallback(
+    async (courseId: string, lessonId?: string | null) => {
+      if (!courseId) {
+        setView('library');
+        return;
+      }
+      setActiveCourseId(courseId);
+      setView('reader');
+
+      let lessons = lessonsByCourse[courseId];
+      if (!lessons && userRef.current) {
+        setLoadingActiveLessons(true);
+        try {
+          const fetched = await fetchCourseLessonsFromFirestore(courseId, userRef.current.uid);
+          lessons = mergeBundledExercises(courseId, fetched);
+          setLessonsByCourse((prev) => ({ ...prev, [courseId]: lessons }));
+        } finally {
+          setLoadingActiveLessons(false);
+        }
+      } else if (lessons) {
+        lessons = mergeBundledExercises(courseId, lessons);
+      }
+
+      const prog = progressMapRef.current[courseId];
+      const targetList = lessons || [];
+      const targetIdx = resolveRestoredLessonIndex({
+        savedLessonId: lessonId || prog?.currentLessonId,
+        lessons: targetList,
+        completedLessonIds: prog?.completedLessonIds || [],
+      });
+      setActiveLessonIndex(targetIdx);
+      const targetLesson = targetList[targetIdx];
+      if (targetLesson) {
+        void persistCourseProgress(courseId, (prev) => ({
+          ...prev,
+          currentLessonId: targetLesson.id,
+        }));
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [lessonsByCourse]
   );
 
   const refreshNativeFocus = useCallback(async () => {
@@ -629,18 +681,33 @@ function StudyApp() {
           return next;
         });
       }
-      if (status.pendingBounceApp && activeCourse) {
+      if (status.pendingStudyLaunch) {
+        await clearNativePendingStudyLaunch();
         await clearNativePendingBounce();
-        setView('reader');
+        const launchCourseId =
+          status.pendingStudyCourseId && courses.some((c) => c.id === status.pendingStudyCourseId)
+            ? status.pendingStudyCourseId
+            : dailyStudyTarget?.courseId || activeCourse?.id || '';
+        const launchLessonId = status.pendingStudyLessonId || dailyStudyTarget?.lessonId || null;
+        if (launchCourseId) {
+          void openLessonDirectly(launchCourseId, launchLessonId);
+        }
+      } else if (status.pendingBounceApp && activeCourse) {
+        await clearNativePendingBounce();
+        if (dailyStudyTarget) {
+          void openLessonDirectly(dailyStudyTarget.courseId, dailyStudyTarget.lessonId);
+        } else {
+          setView('reader');
+        }
       }
     }
-  }, [user?.uid, activeCourse]);
+  }, [user?.uid, activeCourse, courses, dailyStudyTarget, openLessonDirectly]);
 
-  // Keep native Android blocker synced whenever state or next lesson changes
+  // Keep native Android blocker synced whenever state or next daily lesson changes
   useEffect(() => {
     if (!authReady) return;
-    void syncFocusLockToNative(focusLockState, nextRequiredLessonTitle);
-  }, [authReady, focusLockState, nextRequiredLessonTitle]);
+    void syncFocusLockToNative(focusLockState, dailyStudyTarget);
+  }, [authReady, focusLockState, dailyStudyTarget]);
 
   useEffect(() => {
     if (!authReady) return;
@@ -651,7 +718,11 @@ function StudyApp() {
       }
     };
     document.addEventListener('visibilitychange', onResume);
-    return () => document.removeEventListener('visibilitychange', onResume);
+    window.addEventListener('focus', onResume);
+    return () => {
+      document.removeEventListener('visibilitychange', onResume);
+      window.removeEventListener('focus', onResume);
+    };
   }, [authReady, refreshNativeFocus]);
 
   function updateFocusLockState(updater: (prev: FocusLockState) => FocusLockState) {
@@ -689,12 +760,20 @@ function StudyApp() {
       ].slice(0, 100),
     }));
     setClockTick(Date.now());
-    setBouncePreview({ appLabel, source, message: picked.message });
+    setBouncePreview({ appLabel, source, message: picked.message, isPreview: true });
   }
 
   function handleGoStudyCurrentLesson() {
     setBouncePreview(null);
-    if (activeCourse) {
+    if (window.location.search.includes('bounce=')) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('bounce');
+      url.searchParams.delete('source');
+      window.history.replaceState({}, '', url.pathname + (url.search ? url.search : '') + url.hash);
+    }
+    if (dailyStudyTarget?.courseId) {
+      void openLessonDirectly(dailyStudyTarget.courseId, dailyStudyTarget.lessonId);
+    } else if (activeCourse) {
       void handleSelectCourse(activeCourse.id);
     } else {
       setView('library');
@@ -902,7 +981,7 @@ function StudyApp() {
           completedAt: result.completedAt,
         });
         saveFocusLockState(scopeId, next);
-        void syncFocusLockToNative(next, nextRequiredLessonTitle);
+        void syncFocusLockToNative(next, dailyStudyTarget);
         return next;
       });
       setClockTick(Date.now());
@@ -1117,7 +1196,7 @@ function StudyApp() {
             status={focusLockStatus}
             nativeStatus={nativeFocusStatus}
             nextLessonTitle={nextRequiredLessonTitle}
-            activeCourseTitle={activeCourse?.title}
+            activeCourseTitle={nextRequiredCourseTitle}
             onUpdateState={updateFocusLockState}
             onAddCustomApp={(entry: BlockedAppEntry) =>
               updateFocusLockState((prev) => ({
@@ -1152,7 +1231,7 @@ function StudyApp() {
             onRequestBattery={() => void requestNativeBatteryExemption()}
             onRefreshNativeStatus={() => void refreshNativeFocus()}
             onTestNativeBounce={() =>
-              void triggerNativeBouncePreview('Instagram', nextRequiredLessonTitle)
+              void triggerNativeBouncePreview('Instagram', dailyStudyTarget)
             }
           />
         )}
@@ -1269,22 +1348,19 @@ function StudyApp() {
         </div>
       </nav>
 
-      {/* Full-Screen Bounce Page Modal */}
+      {/* Full-Screen Uncloseable Bounce Mask Modal */}
       {bouncePreview && (
         <BounceScreenModal
           appLabel={bouncePreview.appLabel}
           source={bouncePreview.source}
           motivationMessage={bouncePreview.message}
           nextLessonTitle={nextRequiredLessonTitle}
-          courseTitle={activeCourse?.title}
+          courseTitle={nextRequiredCourseTitle}
           resetCountdownLabel={focusLockStatus.resetCountdownLabel}
           isUnlockedToday={focusLockStatus.isUnlockedToday}
+          isPreview={bouncePreview.isPreview}
           onGoStudy={handleGoStudyCurrentLesson}
-          onOpenFocusSettings={() => {
-            setBouncePreview(null);
-            setView('focus');
-          }}
-          onDismiss={() => setBouncePreview(null)}
+          onDismiss={bouncePreview.isPreview ? () => setBouncePreview(null) : undefined}
         />
       )}
 

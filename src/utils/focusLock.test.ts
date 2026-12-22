@@ -125,18 +125,91 @@ test('computeFocusLockStatus counts today bypass attempts and unlocked streak da
   assert.equal(unlockedStatus.unlockedStreakDays, 2);
 });
 
-test('pickNextBounceMessage rotates through distinct tough-love messages every bounce', async () => {
+test('pickNextBounceMessage picks a random non-repeating tough-love message every bounce', async () => {
   const { pickNextBounceMessage } = await import('./focusLock');
-  const m1 = pickNextBounceMessage({ appLabel: 'Instagram', source: 'app', lastIndex: -1 });
-  const m2 = pickNextBounceMessage({ appLabel: 'Instagram', source: 'app', lastIndex: m1.nextIndex });
-  const m3 = pickNextBounceMessage({ appLabel: 'YouTube', source: 'browser', lastIndex: m2.nextIndex });
-  assert.notEqual(m1.message, m2.message);
-  assert.notEqual(m2.message, m3.message);
+  const m1 = pickNextBounceMessage({
+    appLabel: 'Instagram',
+    source: 'app',
+    lastIndex: -1,
+    rng: () => 0.1,
+  });
+  // Even if RNG returns the exact same bucket, nextIndex must never repeat m1.nextIndex
+  const m2 = pickNextBounceMessage({
+    appLabel: 'Instagram',
+    source: 'app',
+    lastIndex: m1.nextIndex,
+    rng: () => 0.1,
+  });
+  const m3 = pickNextBounceMessage({
+    appLabel: 'YouTube',
+    source: 'browser',
+    lastIndex: m2.nextIndex,
+    rng: () => 0.55,
+  });
+  assert.notEqual(m1.nextIndex, m2.nextIndex);
+  assert.notEqual(m2.nextIndex, m3.nextIndex);
   assert.ok(m1.message.includes('Instagram'));
   assert.ok(m3.message.includes('YouTube'));
 
   const adult = pickNextBounceMessage({ appLabel: 'Adult Site', source: 'adult', lastIndex: -1 });
   assert.ok(adult.message.length > 20);
+});
+
+test('selectDailyStudyTarget chooses next unfinished lesson across ANY course, not just chemistry', async () => {
+  const { selectDailyStudyTarget, mergeStoredFocusLockState } = await import('./focusLock');
+
+  const courses = [
+    { id: 'chem', title: 'Chemistry 2e' },
+    { id: 'phys', title: 'College Physics 2e' },
+  ];
+  const lessonsByCourse = {
+    chem: [
+      { id: 'c1', title: '1.0 Intro' },
+      { id: 'c2', title: '1.1 Context' },
+    ],
+    phys: [
+      { id: 'p1', title: '1.0 Physics Intro' },
+      { id: 'p2', title: '1.1 Kinematics' },
+    ],
+  };
+
+  // Active course is Physics -> must return Physics lesson, NOT Chemistry
+  const targetPhys = selectDailyStudyTarget({
+    courses,
+    lessonsByCourse,
+    progressMap: {
+      chem: { completedLessonIds: [], currentLessonId: 'c1', updatedAt: '2026-12-20T09:00:00Z' },
+      phys: { completedLessonIds: ['p1'], currentLessonId: 'p2', updatedAt: '2026-12-22T10:00:00Z' },
+    },
+    activeCourseId: 'phys',
+  });
+  assert.equal(targetPhys?.courseId, 'phys');
+  assert.equal(targetPhys?.lessonId, 'p2');
+  assert.equal(targetPhys?.lessonTitle, '1.1 Kinematics');
+
+  // If active course is fully finished, automatically fall back to another unfinished course
+  const fallback = selectDailyStudyTarget({
+    courses,
+    lessonsByCourse,
+    progressMap: {
+      chem: { completedLessonIds: ['c1'], currentLessonId: 'c2', updatedAt: '2026-12-21T08:00:00Z' },
+      phys: { completedLessonIds: ['p1', 'p2'], currentLessonId: 'p2', updatedAt: '2026-12-22T10:00:00Z' },
+    },
+    activeCourseId: 'phys',
+  });
+  assert.equal(fallback?.courseId, 'chem');
+  assert.equal(fallback?.lessonId, 'c2');
+
+  // enforcementMode defaults to close_and_mask and preserves mask_over_app
+  assert.equal(mergeStoredFocusLockState({}).enforcementMode, 'close_and_mask');
+  assert.equal(
+    mergeStoredFocusLockState({ enforcementMode: 'mask_over_app' }).enforcementMode,
+    'mask_over_app'
+  );
+  assert.equal(
+    mergeStoredFocusLockState({ strictModeEnabled: false }).enforcementMode,
+    'mask_over_app'
+  );
 });
 
 test('matchAdultContentTarget catches explicit domains, TLDs, and searches without breaking study queries', async () => {

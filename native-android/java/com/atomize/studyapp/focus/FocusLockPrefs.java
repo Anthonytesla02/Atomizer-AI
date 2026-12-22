@@ -28,9 +28,13 @@ public final class FocusLockPrefs {
     private static final String KEY_ENABLED = "enabled";
     private static final String KEY_BROWSER_GUARD = "browser_guard_enabled";
     private static final String KEY_STRICT_MODE = "strict_mode_enabled";
+    private static final String KEY_ENFORCEMENT_MODE = "enforcement_mode";
     private static final String KEY_ADULT_BLOCKER = "adult_blocker_enabled";
     private static final String KEY_UNLOCKED_DATE = "unlocked_date_key";
     private static final String KEY_LAST_SCORE = "last_passed_score_pct";
+    private static final String KEY_NEXT_COURSE_ID = "next_course_id";
+    private static final String KEY_NEXT_COURSE_TITLE = "next_course_title";
+    private static final String KEY_NEXT_LESSON_ID = "next_lesson_id";
     private static final String KEY_NEXT_LESSON = "next_lesson_title";
     private static final String KEY_BLOCKED_PACKAGES = "blocked_packages_json";
     private static final String KEY_BLOCKED_DOMAINS = "blocked_domains_json";
@@ -40,10 +44,16 @@ public final class FocusLockPrefs {
     private static final String KEY_BYPASS_LOGS = "bypass_logs_json";
     private static final String KEY_PENDING_BOUNCE_APP = "pending_bounce_app";
     private static final String KEY_PENDING_BOUNCE_SOURCE = "pending_bounce_source";
+    private static final String KEY_PENDING_STUDY_LAUNCH = "pending_study_launch";
+    private static final String KEY_PENDING_STUDY_COURSE_ID = "pending_study_course_id";
+    private static final String KEY_PENDING_STUDY_LESSON_ID = "pending_study_lesson_id";
     private static final String KEY_LAST_MSG_IDX = "last_bounce_msg_idx";
     private static final String KEY_LAST_ADULT_MSG_IDX = "last_adult_bounce_msg_idx";
+    public static final String MODE_CLOSE_AND_MASK = "close_and_mask";
+    public static final String MODE_MASK_OVER_APP = "mask_over_app";
     private static final int PASS_THRESHOLD_PCT = 70;
     private static final int MAX_LOG_ENTRIES = 80;
+    private static final java.util.Random RANDOM = new java.util.Random();
 
     private static final String[] TOUGH_LOVE_MESSAGES = new String[] {
             "Someone out there is already becoming a pharmacist while you are begging to open {app}. You are not serious.",
@@ -205,6 +215,26 @@ public final class FocusLockPrefs {
         return todayDateKey().equals(unlockedDate) && lastScore >= PASS_THRESHOLD_PCT;
     }
 
+    public static String getEnforcementMode(Context context) {
+        String mode = prefs(context).getString(KEY_ENFORCEMENT_MODE, MODE_CLOSE_AND_MASK);
+        return MODE_MASK_OVER_APP.equals(mode) ? MODE_MASK_OVER_APP : MODE_CLOSE_AND_MASK;
+    }
+
+    public static String getNextCourseId(Context context) {
+        String val = prefs(context).getString(KEY_NEXT_COURSE_ID, "");
+        return val != null ? val.trim() : "";
+    }
+
+    public static String getNextCourseTitle(Context context) {
+        String val = prefs(context).getString(KEY_NEXT_COURSE_TITLE, "");
+        return (val != null && !val.trim().isEmpty()) ? val.trim() : "Today's Lesson";
+    }
+
+    public static String getNextLessonId(Context context) {
+        String val = prefs(context).getString(KEY_NEXT_LESSON_ID, "");
+        return val != null ? val.trim() : "";
+    }
+
     public static String getNextLessonTitle(Context context) {
         String val = prefs(context).getString(KEY_NEXT_LESSON, "");
         return (val != null && !val.trim().isEmpty()) ? val.trim() : "your current lesson";
@@ -216,7 +246,15 @@ public final class FocusLockPrefs {
         String[] pool = isAdult ? ADULT_BOUNCE_MESSAGES : TOUGH_LOVE_MESSAGES;
         String key = isAdult ? KEY_LAST_ADULT_MSG_IDX : KEY_LAST_MSG_IDX;
         int lastIdx = p.getInt(key, -1);
-        int nextIdx = (lastIdx + 1) % pool.length;
+        int nextIdx;
+        if (pool.length <= 1) {
+            nextIdx = 0;
+        } else {
+            nextIdx = RANDOM.nextInt(pool.length - 1);
+            if (nextIdx >= lastIdx && lastIdx >= 0) {
+                nextIdx += 1;
+            }
+        }
         p.edit().putInt(key, nextIdx).apply();
         String safeLabel = (appLabel != null && !appLabel.trim().isEmpty()) ? appLabel.trim() : "this app";
         return pool[nextIdx].replace("{app}", safeLabel);
@@ -227,9 +265,13 @@ public final class FocusLockPrefs {
             boolean enabled,
             boolean browserGuardEnabled,
             boolean strictModeEnabled,
+            String enforcementMode,
             boolean adultBlockerEnabled,
             String unlockedDateKey,
             int lastPassedScorePct,
+            String nextCourseId,
+            String nextCourseTitle,
+            String nextLessonId,
             String nextLessonTitle,
             List<String> blockedPackages,
             List<String> blockedDomains,
@@ -268,13 +310,21 @@ public final class FocusLockPrefs {
             } catch (Exception ignored) {}
         }
 
+        String safeMode = MODE_MASK_OVER_APP.equals(enforcementMode)
+                ? MODE_MASK_OVER_APP
+                : MODE_CLOSE_AND_MASK;
+
         prefs(context).edit()
                 .putBoolean(KEY_ENABLED, enabled)
                 .putBoolean(KEY_BROWSER_GUARD, browserGuardEnabled)
                 .putBoolean(KEY_STRICT_MODE, strictModeEnabled)
+                .putString(KEY_ENFORCEMENT_MODE, safeMode)
                 .putBoolean(KEY_ADULT_BLOCKER, adultBlockerEnabled)
                 .putString(KEY_UNLOCKED_DATE, unlockedDateKey != null ? unlockedDateKey : "")
                 .putInt(KEY_LAST_SCORE, lastPassedScorePct)
+                .putString(KEY_NEXT_COURSE_ID, nextCourseId != null ? nextCourseId : "")
+                .putString(KEY_NEXT_COURSE_TITLE, nextCourseTitle != null ? nextCourseTitle : "Today's Lesson")
+                .putString(KEY_NEXT_LESSON_ID, nextLessonId != null ? nextLessonId : "")
                 .putString(KEY_NEXT_LESSON, nextLessonTitle != null ? nextLessonTitle : "your current lesson")
                 .putString(KEY_BLOCKED_PACKAGES, pkgArr.toString())
                 .putString(KEY_BLOCKED_DOMAINS, domArr.toString())
@@ -489,6 +539,36 @@ public final class FocusLockPrefs {
         prefs(context).edit()
                 .remove(KEY_PENDING_BOUNCE_APP)
                 .remove(KEY_PENDING_BOUNCE_SOURCE)
+                .apply();
+    }
+
+    public static void markPendingStudyLaunch(Context context, String courseId, String lessonId) {
+        prefs(context).edit()
+                .putBoolean(KEY_PENDING_STUDY_LAUNCH, true)
+                .putString(KEY_PENDING_STUDY_COURSE_ID, courseId != null ? courseId : "")
+                .putString(KEY_PENDING_STUDY_LESSON_ID, lessonId != null ? lessonId : "")
+                .apply();
+    }
+
+    public static boolean isPendingStudyLaunch(Context context) {
+        return prefs(context).getBoolean(KEY_PENDING_STUDY_LAUNCH, false);
+    }
+
+    public static String getPendingStudyCourseId(Context context) {
+        String val = prefs(context).getString(KEY_PENDING_STUDY_COURSE_ID, "");
+        return val != null ? val : "";
+    }
+
+    public static String getPendingStudyLessonId(Context context) {
+        String val = prefs(context).getString(KEY_PENDING_STUDY_LESSON_ID, "");
+        return val != null ? val : "";
+    }
+
+    public static void clearPendingStudyLaunch(Context context) {
+        prefs(context).edit()
+                .remove(KEY_PENDING_STUDY_LAUNCH)
+                .remove(KEY_PENDING_STUDY_COURSE_ID)
+                .remove(KEY_PENDING_STUDY_LESSON_ID)
                 .apply();
     }
 

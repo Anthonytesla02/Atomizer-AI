@@ -40,8 +40,12 @@ const mainActivityPath = path.join(
 if (fs.existsSync(mainActivityPath)) {
   const mainActivitySource = `package com.atomize.studyapp;
 
+import android.content.Intent;
 import android.os.Bundle;
+import com.atomize.studyapp.focus.BounceActivity;
 import com.atomize.studyapp.focus.FocusLockPlugin;
+import com.atomize.studyapp.focus.FocusLockPrefs;
+import com.atomize.studyapp.focus.FocusOverlayManager;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
@@ -49,6 +53,24 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(FocusLockPlugin.class);
         super.onCreate(savedInstanceState);
+        handleBounceIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleBounceIntent(intent);
+    }
+
+    private void handleBounceIntent(Intent intent) {
+        if (intent == null) return;
+        if (intent.getBooleanExtra(BounceActivity.EXTRA_OPEN_STUDY, false)) {
+            FocusOverlayManager.hideMask();
+            String courseId = intent.getStringExtra(BounceActivity.EXTRA_COURSE_ID);
+            String lessonId = intent.getStringExtra(BounceActivity.EXTRA_LESSON_ID);
+            FocusLockPrefs.markPendingStudyLaunch(this, courseId, lessonId);
+        }
     }
 }
 `;

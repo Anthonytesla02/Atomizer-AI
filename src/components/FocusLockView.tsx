@@ -325,23 +325,63 @@ export function FocusLockView({
               />
             </div>
 
-            <div className="py-3.5 flex items-center justify-between gap-4">
+            <div className="py-3.5 space-y-2.5">
               <div>
-                <p className="text-sm font-semibold text-[#182230]">Strict Home Redirect</p>
+                <p className="text-sm font-semibold text-[#182230]">Block Mask Behavior</p>
                 <p className="text-xs text-[#182230]/65">
-                  Exits the blocked app to Home immediately so Back or Recents cannot slip back in
+                  Choose how blocked apps are stopped until you tap &ldquo;Take a Lesson&rdquo; (mask cannot be closed or dismissed)
                 </p>
               </div>
-              <ToggleSwitch
-                checked={state.strictModeEnabled}
-                label="Toggle strict home redirect"
-                onChange={() =>
-                  onUpdateState((prev) => ({
-                    ...prev,
-                    strictModeEnabled: !prev.strictModeEnabled,
-                  }))
-                }
-              />
+              <div
+                role="radiogroup"
+                aria-label="Block mask behavior"
+                className="grid grid-cols-1 sm:grid-cols-2 gap-2"
+              >
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={state.enforcementMode === 'close_and_mask'}
+                  onClick={() =>
+                    onUpdateState((prev) => ({
+                      ...prev,
+                      enforcementMode: 'close_and_mask',
+                      strictModeEnabled: true,
+                    }))
+                  }
+                  className={`min-h-[48px] px-3.5 py-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                    state.enforcementMode === 'close_and_mask'
+                      ? 'bg-[#1D4ED8]/8 border-[#1D4ED8] text-[#182230]'
+                      : 'bg-[#F7F8FA] border-[#182230]/12 text-[#182230]/75 hover:border-[#182230]/30'
+                  }`}
+                >
+                  <span className="block text-xs font-semibold">Close app + show mask</span>
+                  <span className="block text-[11px] text-[#182230]/65 mt-0.5">
+                    Exits app immediately, then locks screen with message
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={state.enforcementMode === 'mask_over_app'}
+                  onClick={() =>
+                    onUpdateState((prev) => ({
+                      ...prev,
+                      enforcementMode: 'mask_over_app',
+                      strictModeEnabled: false,
+                    }))
+                  }
+                  className={`min-h-[48px] px-3.5 py-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                    state.enforcementMode === 'mask_over_app'
+                      ? 'bg-[#1D4ED8]/8 border-[#1D4ED8] text-[#182230]'
+                      : 'bg-[#F7F8FA] border-[#182230]/12 text-[#182230]/75 hover:border-[#182230]/30'
+                  }`}
+                >
+                  <span className="block text-xs font-semibold">Mask over app</span>
+                  <span className="block text-[11px] text-[#182230]/65 mt-0.5">
+                    Covers app until &ldquo;Take a Lesson&rdquo; closes it
+                  </span>
+                </button>
+              </div>
             </div>
 
             <div className="py-3.5 last:pb-1 flex items-center justify-between gap-4">
@@ -488,7 +528,7 @@ export function FocusLockView({
                 Preview &amp; Test Bounce Page
               </p>
               <p className="text-xs text-[#182230]/70 leading-relaxed">
-                See the exact bounce screen shown when someone tries to open or bypass a locked social media app before finishing today&apos;s lesson.
+                Preview the uncloseable overlay mask shown when a locked social media app is opened before finishing today&apos;s lesson (from any course).
               </p>
               <div className="flex flex-wrap gap-2.5 pt-1">
                 <button

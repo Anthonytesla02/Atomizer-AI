@@ -2,6 +2,8 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 import {
   ADULT_BLOCKED_DOMAINS,
   type BypassAttemptEvent,
+  type DailyStudyTarget,
+  type EnforcementMode,
   FOCUS_LOCK_STORAGE_KEY_PREFIX,
   type FocusLockNativeStatus,
   type FocusLockState,
@@ -13,9 +15,13 @@ interface FocusLockNativePlugin {
     enabled: boolean;
     browserGuardEnabled: boolean;
     strictModeEnabled: boolean;
+    enforcementMode: EnforcementMode;
     adultBlockerEnabled: boolean;
     unlockedDateKey: string | null;
     lastPassedScorePct: number | null;
+    nextCourseId: string;
+    nextCourseTitle: string;
+    nextLessonId: string;
     nextLessonTitle: string;
     blockedPackages: string[];
     blockedDomains: string[];
@@ -30,14 +36,21 @@ interface FocusLockNativePlugin {
     installedPackages: string[];
     pendingBounceApp?: string | null;
     pendingBounceSource?: 'app' | 'browser' | 'adult' | null;
+    pendingStudyLaunch?: boolean;
+    pendingStudyCourseId?: string | null;
+    pendingStudyLessonId?: string | null;
   }>;
   getBypassLogs(): Promise<{ events: BypassAttemptEvent[] }>;
   clearPendingBounce(): Promise<void>;
+  clearPendingStudyLaunch(): Promise<void>;
   openAccessibilitySettings(): Promise<void>;
   requestIgnoreBatteryOptimizations(): Promise<void>;
   openOverlaySettings(): Promise<void>;
   testNativeBounce(options: {
     appLabel: string;
+    nextCourseId?: string;
+    nextCourseTitle?: string;
+    nextLessonId?: string;
     nextLessonTitle: string;
     source?: 'app' | 'browser' | 'adult';
   }): Promise<void>;
@@ -69,7 +82,7 @@ export function saveFocusLockState(scopeId: string, state: FocusLockState): void
 
 export async function syncFocusLockToNative(
   state: FocusLockState,
-  nextLessonTitle: string
+  target: DailyStudyTarget | null
 ): Promise<boolean> {
   if (!isNativeAndroidBlockerAvailable()) return false;
   try {
@@ -95,11 +108,15 @@ export async function syncFocusLockToNative(
     const res = await FocusLockNative.syncState({
       enabled: state.enabled,
       browserGuardEnabled: state.browserGuardEnabled,
-      strictModeEnabled: state.strictModeEnabled,
+      strictModeEnabled: state.enforcementMode === 'close_and_mask',
+      enforcementMode: state.enforcementMode,
       adultBlockerEnabled: state.adultBlockerEnabled,
       unlockedDateKey: state.unlockedDateKey,
       lastPassedScorePct: state.lastPassedScorePct,
-      nextLessonTitle: nextLessonTitle || "today's lesson",
+      nextCourseId: target?.courseId || '',
+      nextCourseTitle: target?.courseTitle || "Today's Lesson",
+      nextLessonId: target?.lessonId || '',
+      nextLessonTitle: target?.lessonTitle || "today's lesson",
       blockedPackages: Array.from(blockedPackages),
       blockedDomains: Array.from(blockedDomains),
       adultBlockedDomains: ADULT_BLOCKED_DOMAINS,
@@ -122,6 +139,9 @@ export async function fetchNativeFocusStatus(): Promise<FocusLockNativeStatus> {
       installedPackages: [],
       pendingBounceApp: null,
       pendingBounceSource: null,
+      pendingStudyLaunch: false,
+      pendingStudyCourseId: null,
+      pendingStudyLessonId: null,
     };
   }
   try {
@@ -134,6 +154,9 @@ export async function fetchNativeFocusStatus(): Promise<FocusLockNativeStatus> {
       installedPackages: Array.isArray(res.installedPackages) ? res.installedPackages : [],
       pendingBounceApp: res.pendingBounceApp || null,
       pendingBounceSource: res.pendingBounceSource || null,
+      pendingStudyLaunch: Boolean(res.pendingStudyLaunch),
+      pendingStudyCourseId: res.pendingStudyCourseId || null,
+      pendingStudyLessonId: res.pendingStudyLessonId || null,
     };
   } catch {
     return {
@@ -144,6 +167,9 @@ export async function fetchNativeFocusStatus(): Promise<FocusLockNativeStatus> {
       installedPackages: [],
       pendingBounceApp: null,
       pendingBounceSource: null,
+      pendingStudyLaunch: false,
+      pendingStudyCourseId: null,
+      pendingStudyLessonId: null,
     };
   }
 }
@@ -163,6 +189,11 @@ export async function clearNativePendingBounce(): Promise<void> {
   await FocusLockNative.clearPendingBounce().catch(() => {});
 }
 
+export async function clearNativePendingStudyLaunch(): Promise<void> {
+  if (!isNativeAndroidBlockerAvailable()) return;
+  await FocusLockNative.clearPendingStudyLaunch().catch(() => {});
+}
+
 export async function openNativeAccessibilitySettings(): Promise<void> {
   if (!isNativeAndroidBlockerAvailable()) return;
   await FocusLockNative.openAccessibilitySettings().catch(() => {});
@@ -180,12 +211,19 @@ export async function openNativeOverlaySettings(): Promise<void> {
 
 export async function triggerNativeBouncePreview(
   appLabel: string,
-  nextLessonTitle: string,
+  target: DailyStudyTarget | null,
   source: 'app' | 'browser' | 'adult' = 'app'
 ): Promise<boolean> {
   if (!isNativeAndroidBlockerAvailable()) return false;
   try {
-    await FocusLockNative.testNativeBounce({ appLabel, nextLessonTitle, source });
+    await FocusLockNative.testNativeBounce({
+      appLabel,
+      nextCourseId: target?.courseId || '',
+      nextCourseTitle: target?.courseTitle || "Today's Lesson",
+      nextLessonId: target?.lessonId || '',
+      nextLessonTitle: target?.lessonTitle || "today's lesson",
+      source,
+    });
     return true;
   } catch {
     return false;

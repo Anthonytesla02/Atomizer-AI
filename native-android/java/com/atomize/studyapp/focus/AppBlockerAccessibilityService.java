@@ -46,7 +46,24 @@ public class AppBlockerAccessibilityService extends AccessibilityService {
         String pkg = pkgSeq.toString();
         String pkgLower = pkg.toLowerCase(Locale.US);
         String selfPkg = getPackageName();
+
+        // Never block incoming/active phone calls so emergencies always get through
+        if (pkgLower.contains("incallui")
+                || pkgLower.equals("com.android.phone")
+                || pkgLower.equals("com.android.server.telecom")
+                || pkgLower.equals("com.google.android.dialer")) {
+            if (FocusOverlayManager.isShowing()) {
+                FocusOverlayManager.hideMask();
+            }
+            return;
+        }
+
         if (pkg.equals(selfPkg) || pkg.equals("com.android.systemui") || pkg.equals("android")) {
+            return;
+        }
+
+        // Ignore background events while our uncloseable mask is already on screen
+        if (FocusOverlayManager.isShowing()) {
             return;
         }
 
@@ -129,27 +146,43 @@ public class AppBlockerAccessibilityService extends AccessibilityService {
 
         FocusLockPrefs.recordBypassAttempt(this, appLabel, target, source);
 
-        if (FocusLockPrefs.isStrictModeEnabled(this) || "adult".equals(source)) {
+        String enforcementMode = FocusLockPrefs.getEnforcementMode(this);
+        boolean closeAppImmediately = "adult".equals(source)
+                || FocusLockPrefs.MODE_CLOSE_AND_MASK.equals(enforcementMode);
+
+        if (closeAppImmediately) {
             try {
                 performGlobalAction(GLOBAL_ACTION_HOME);
             } catch (Exception ignored) {}
         }
 
-        Intent bounceIntent = new Intent(this, BounceActivity.class);
-        bounceIntent.addFlags(
-                Intent.FLAG_ACTIVITY_NEW_TASK
-                        | Intent.FLAG_ACTIVITY_CLEAR_TOP
-                        | Intent.FLAG_ACTIVITY_SINGLE_TOP
-                        | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
+        String courseId = FocusLockPrefs.getNextCourseId(this);
+        String courseTitle = FocusLockPrefs.getNextCourseTitle(this);
+        String lessonId = FocusLockPrefs.getNextLessonId(this);
+        String lessonTitle = FocusLockPrefs.getNextLessonTitle(this);
+
+        // Display uncloseable TYPE_ACCESSIBILITY_OVERLAY mask directly — immune to Android 10-15 BAL blocks
+        FocusOverlayManager.showMask(
+                this,
+                true,
+                appLabel,
+                source,
+                courseId,
+                courseTitle,
+                lessonId,
+                lessonTitle,
+                !closeAppImmediately
         );
-        bounceIntent.putExtra(BounceActivity.EXTRA_APP_LABEL, appLabel);
-        bounceIntent.putExtra(BounceActivity.EXTRA_SOURCE, source);
-        bounceIntent.putExtra(BounceActivity.EXTRA_NEXT_LESSON, FocusLockPrefs.getNextLessonTitle(this));
-        startActivity(bounceIntent);
     }
 
     @Override
     public void onInterrupt() {
-        // Required override
+        FocusOverlayManager.hideMask();
+    }
+
+    @Override
+    public void onDestroy() {
+        FocusOverlayManager.hideMask();
+        super.onDestroy();
     }
 }

@@ -1,16 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#F7F8FA"
+    android:background="#0F172A"
     android:fitsSystemWindows="true"
-    android:gravity="center"
-    android:orientation="vertical"
-    android:padding="28dp">
+    android:padding="24dp">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_gravity="center"
         android:background="#FFFFFF"
         android:orientation="vertical"
         android:padding="28dp">
@@ -31,65 +30,70 @@
             android:layout_marginTop="10dp"
             android:text="Social media is locked for today"
             android:textColor="#182230"
-            android:textSize="25sp"
+            android:textSize="24sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/bounce_quote"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
+            android:layout_marginTop="16dp"
             android:background="#182230"
             android:lineSpacingExtra="4dp"
-            android:padding="16dp"
+            android:padding="18dp"
             android:text="Someone out there is already working harder while you try to scroll. Lock in."
             android:textColor="#FFFFFF"
-            android:textSize="15sp"
+            android:textSize="16sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/bounce_body"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
+            android:layout_marginTop="16dp"
             android:lineSpacingExtra="4dp"
-            android:text="Complete your current lesson and pass the topic quiz with 70% or higher."
+            android:text="Complete today's lesson and pass the topic quiz with 70% or higher to unlock your apps until midnight."
             android:textColor="#475569"
             android:textSize="14sp" />
 
-        <TextView
-            android:id="@+id/bounce_lesson_name"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
             android:background="#F7F8FA"
-            android:padding="14dp"
-            android:text="Next lesson: Your current lesson"
-            android:textColor="#182230"
-            android:textSize="14sp"
-            android:textStyle="bold" />
+            android:orientation="vertical"
+            android:padding="14dp">
+
+            <TextView
+                android:id="@+id/bounce_course_name"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="TODAY'S LESSON"
+                android:textColor="#1D4ED8"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/bounce_lesson_name"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="Your current lesson"
+                android:textColor="#182230"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+        </LinearLayout>
 
         <Button
             android:id="@+id/bounce_study_button"
             android:layout_width="match_parent"
-            android:layout_height="52dp"
-            android:layout_marginTop="20dp"
+            android:layout_height="56dp"
+            android:layout_marginTop="22dp"
             android:backgroundTint="#1D4ED8"
-            android:text="Open Atomize &amp; Study Now"
+            android:text="Take a Lesson"
             android:textAllCaps="false"
             android:textColor="#FFFFFF"
-            android:textSize="15sp"
+            android:textSize="16sp"
             android:textStyle="bold" />
-
-        <Button
-            android:id="@+id/bounce_home_button"
-            style="?android:attr/borderlessButtonStyle"
-            android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:layout_marginTop="8dp"
-            android:text="Go Home"
-            android:textAllCaps="false"
-            android:textColor="#182230"
-            android:textSize="14sp" />
     </LinearLayout>
-</LinearLayout>
+</FrameLayout>

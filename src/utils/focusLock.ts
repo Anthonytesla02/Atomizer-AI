@@ -18,10 +18,21 @@ export interface BypassAttemptEvent {
   timestamp: string;
 }
 
+export type EnforcementMode = 'close_and_mask' | 'mask_over_app';
+
+export interface DailyStudyTarget {
+  courseId: string;
+  courseTitle: string;
+  lessonId: string;
+  lessonTitle: string;
+  lessonIndex: number;
+}
+
 export interface FocusLockState {
   enabled: boolean;
   browserGuardEnabled: boolean;
   strictModeEnabled: boolean;
+  enforcementMode: EnforcementMode;
   adultBlockerEnabled: boolean;
   lastBounceMessageIndex: number;
   unlockedDateKey: string | null;
@@ -41,6 +52,9 @@ export interface FocusLockNativeStatus {
   installedPackages: string[];
   pendingBounceApp: string | null;
   pendingBounceSource: 'app' | 'browser' | 'adult' | null;
+  pendingStudyLaunch?: boolean;
+  pendingStudyCourseId?: string | null;
+  pendingStudyLessonId?: string | null;
 }
 
 export interface FocusLockComputedStatus {
@@ -254,18 +268,121 @@ export function pickNextBounceMessage(params: {
   appLabel: string;
   source: 'app' | 'browser' | 'adult';
   lastIndex: number;
+  rng?: () => number;
 }): { message: string; nextIndex: number } {
   const pool = params.source === 'adult' ? ADULT_BOUNCE_MESSAGES : TOUGH_LOVE_BOUNCE_MESSAGES;
   if (pool.length === 0) {
     return { message: 'Close distractions and finish your current lesson.', nextIndex: 0 };
   }
-  const safeLast = Number.isFinite(params.lastIndex) && params.lastIndex >= 0 ? params.lastIndex : -1;
-  const nextIndex = (safeLast + 1) % pool.length;
+  const safeLast = Number.isFinite(params.lastIndex) && params.lastIndex >= 0 ? Math.floor(params.lastIndex) : -1;
+  const rng = params.rng || Math.random;
+  let nextIndex = 0;
+  if (pool.length > 1) {
+    const rawRand = Math.floor(Math.max(0, Math.min(0.999999, rng())) * (pool.length - 1));
+    nextIndex = safeLast >= 0 && rawRand >= safeLast ? rawRand + 1 : rawRand;
+    nextIndex = nextIndex % pool.length;
+  }
   const raw = pool[nextIndex];
   const label = params.appLabel?.trim() || 'this app';
   return {
     message: raw.replace(/\{app\}/g, label),
     nextIndex,
+  };
+}
+
+/**
+ * Selects the next unfinished lesson across ANY course in the user's library
+ * (never hardcoded to Chemistry). Prefers the most recently active/in-progress
+ * course that still has an unfinished lesson, then falls back to any other
+ * unfinished course.
+ */
+export function selectDailyStudyTarget(args: {
+  courses: Array<{ id: string; title: string }>;
+  lessonsByCourse: Record<string, Array<{ id: string; title: string }>>;
+  progressMap: Record<
+    string,
+    { completedLessonIds: string[]; currentLessonId?: string; updatedAt?: string } | undefined
+  >;
+  activeCourseId?: string;
+}): DailyStudyTarget | null {
+  const { courses, lessonsByCourse, progressMap, activeCourseId } = args;
+  if (!courses || courses.length === 0) return null;
+
+  const findTargetInCourse = (course: { id: string; title: string }): DailyStudyTarget | null => {
+    const lessons = lessonsByCourse[course.id] || [];
+    if (lessons.length === 0) return null;
+    const prog = progressMap[course.id];
+    const completed = new Set(prog?.completedLessonIds || []);
+
+    // If currentLessonId points to an uncompleted lesson, resume right there
+    if (prog?.currentLessonId && !completed.has(prog.currentLessonId)) {
+      const idx = lessons.findIndex((l) => l.id === prog.currentLessonId);
+      if (idx >= 0) {
+        return {
+          courseId: course.id,
+          courseTitle: course.title,
+          lessonId: lessons[idx].id,
+          lessonTitle: lessons[idx].title,
+          lessonIndex: idx,
+        };
+      }
+    }
+
+    const firstUncompletedIdx = lessons.findIndex((l) => !completed.has(l.id));
+    if (firstUncompletedIdx >= 0) {
+      return {
+        courseId: course.id,
+        courseTitle: course.title,
+        lessonId: lessons[firstUncompletedIdx].id,
+        lessonTitle: lessons[firstUncompletedIdx].title,
+        lessonIndex: firstUncompletedIdx,
+      };
+    }
+
+    return null;
+  };
+
+  // 1. Prioritize the course the user is actively studying if it has unfinished lessons
+  if (activeCourseId) {
+    const active = courses.find((c) => c.id === activeCourseId);
+    if (active) {
+      const hit = findTargetInCourse(active);
+      if (hit) return hit;
+    }
+  }
+
+  // 2. Otherwise pick the most recently updated course that still has an unfinished lesson
+  const rankedCourses = [...courses].sort((a, b) => {
+    const aTime = Date.parse(progressMap[a.id]?.updatedAt || '') || 0;
+    const bTime = Date.parse(progressMap[b.id]?.updatedAt || '') || 0;
+    return bTime - aTime;
+  });
+
+  for (const course of rankedCourses) {
+    const hit = findTargetInCourse(course);
+    if (hit) return hit;
+  }
+
+  // 3. If every course is completed, fall back to the active (or first) course's first lesson
+  const fallbackCourse =
+    (activeCourseId && courses.find((c) => c.id === activeCourseId)) || courses[0];
+  const fallbackLessons = lessonsByCourse[fallbackCourse.id] || [];
+  if (fallbackLessons.length > 0) {
+    return {
+      courseId: fallbackCourse.id,
+      courseTitle: fallbackCourse.title,
+      lessonId: fallbackLessons[0].id,
+      lessonTitle: fallbackLessons[0].title,
+      lessonIndex: 0,
+    };
+  }
+
+  return {
+    courseId: fallbackCourse.id,
+    courseTitle: fallbackCourse.title,
+    lessonId: '',
+    lessonTitle: fallbackCourse.title,
+    lessonIndex: 0,
   };
 }
 
@@ -323,6 +440,7 @@ export function createDefaultFocusLockState(): FocusLockState {
     enabled: true,
     browserGuardEnabled: true,
     strictModeEnabled: true,
+    enforcementMode: 'close_and_mask',
     adultBlockerEnabled: true,
     lastBounceMessageIndex: -1,
     unlockedDateKey: null,
@@ -570,6 +688,12 @@ export function mergeStoredFocusLockState(raw: unknown): FocusLockState {
       typeof parsed.strictModeEnabled === 'boolean'
         ? parsed.strictModeEnabled
         : base.strictModeEnabled,
+    enforcementMode:
+      parsed.enforcementMode === 'mask_over_app' || parsed.enforcementMode === 'close_and_mask'
+        ? parsed.enforcementMode
+        : parsed.strictModeEnabled === false
+          ? 'mask_over_app'
+          : 'close_and_mask',
     adultBlockerEnabled:
       typeof parsed.adultBlockerEnabled === 'boolean'
         ? parsed.adultBlockerEnabled

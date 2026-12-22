@@ -31,10 +31,14 @@ public class FocusLockPlugin extends Plugin {
         boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", true));
         boolean browserGuardEnabled = Boolean.TRUE.equals(call.getBoolean("browserGuardEnabled", true));
         boolean strictModeEnabled = Boolean.TRUE.equals(call.getBoolean("strictModeEnabled", true));
+        String enforcementMode = call.getString("enforcementMode", FocusLockPrefs.MODE_CLOSE_AND_MASK);
         boolean adultBlockerEnabled = Boolean.TRUE.equals(call.getBoolean("adultBlockerEnabled", true));
         String unlockedDateKey = call.getString("unlockedDateKey", "");
         Integer lastScoreObj = call.getInt("lastPassedScorePct", -1);
         int lastScore = lastScoreObj != null ? lastScoreObj : -1;
+        String nextCourseId = call.getString("nextCourseId", "");
+        String nextCourseTitle = call.getString("nextCourseTitle", "Today's Lesson");
+        String nextLessonId = call.getString("nextLessonId", "");
         String nextLessonTitle = call.getString("nextLessonTitle", "your current lesson");
 
         List<String> blockedPackages = new ArrayList<>();
@@ -72,9 +76,13 @@ public class FocusLockPlugin extends Plugin {
                 enabled,
                 browserGuardEnabled,
                 strictModeEnabled,
+                enforcementMode,
                 adultBlockerEnabled,
                 unlockedDateKey,
                 lastScore,
+                nextCourseId,
+                nextCourseTitle,
+                nextLessonId,
                 nextLessonTitle,
                 blockedPackages,
                 blockedDomains,
@@ -98,6 +106,9 @@ public class FocusLockPlugin extends Plugin {
         ret.put("installedPackages", getInstalledBlockedPackages(ctx));
         ret.put("pendingBounceApp", FocusLockPrefs.getPendingBounceApp(ctx));
         ret.put("pendingBounceSource", FocusLockPrefs.getPendingBounceSource(ctx));
+        ret.put("pendingStudyLaunch", FocusLockPrefs.isPendingStudyLaunch(ctx));
+        ret.put("pendingStudyCourseId", FocusLockPrefs.getPendingStudyCourseId(ctx));
+        ret.put("pendingStudyLessonId", FocusLockPrefs.getPendingStudyLessonId(ctx));
         call.resolve(ret);
     }
 
@@ -113,6 +124,12 @@ public class FocusLockPlugin extends Plugin {
     @PluginMethod
     public void clearPendingBounce(PluginCall call) {
         FocusLockPrefs.clearPendingBounce(getContext());
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void clearPendingStudyLaunch(PluginCall call) {
+        FocusLockPrefs.clearPendingStudyLaunch(getContext());
         call.resolve();
     }
 
@@ -162,13 +179,21 @@ public class FocusLockPlugin extends Plugin {
         Context ctx = getContext();
         String appLabel = call.getString("appLabel", "Instagram");
         String source = call.getString("source", "app");
+        String courseId = call.getString("nextCourseId", FocusLockPrefs.getNextCourseId(ctx));
+        String courseTitle = call.getString("nextCourseTitle", FocusLockPrefs.getNextCourseTitle(ctx));
+        String lessonId = call.getString("nextLessonId", FocusLockPrefs.getNextLessonId(ctx));
         String nextLesson = call.getString("nextLessonTitle", FocusLockPrefs.getNextLessonTitle(ctx));
-        Intent bounceIntent = new Intent(ctx, BounceActivity.class);
-        bounceIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        bounceIntent.putExtra(BounceActivity.EXTRA_APP_LABEL, appLabel);
-        bounceIntent.putExtra(BounceActivity.EXTRA_SOURCE, source);
-        bounceIntent.putExtra(BounceActivity.EXTRA_NEXT_LESSON, nextLesson);
-        ctx.startActivity(bounceIntent);
+        FocusOverlayManager.showMask(
+                ctx,
+                false,
+                appLabel,
+                source,
+                courseId,
+                courseTitle,
+                lessonId,
+                nextLesson,
+                false
+        );
         call.resolve();
     }
 

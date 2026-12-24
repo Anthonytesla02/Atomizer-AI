@@ -15,8 +15,13 @@ import type {
   CourseRecord,
   ExerciseSubmissionRecord,
   LessonData,
+  LessonModule,
   SavedQuizAttempt,
 } from '../types/course';
+import {
+  areAllModulesCompleted,
+  isModuleUnlocked,
+} from '../utils/contributionStreak';
 import {
   loadSavedQuizAttempt,
   pickNewerQuizAttempt,
@@ -29,6 +34,7 @@ import {
 } from '../utils/studyLogic';
 import { PracticeExercisesSection } from './PracticeExercisesSection';
 import { LessonSkeleton } from './SkeletonLoader';
+import { VerbatimBlockRenderer } from './VerbatimBlockRenderer';
 
 interface LessonReaderProps {
   scopeId: string;
@@ -36,9 +42,12 @@ interface LessonReaderProps {
   lessons: LessonData[];
   loadingLessons: boolean;
   activeLessonIndex: number;
+  activeModuleIndex: number;
   progress: CourseProgress;
   onSelectLesson: (index: number) => void;
+  onSelectModule: (lessonId: string, moduleIndex: number) => void;
   onStartQuiz: (lesson: LessonData) => void;
+  onStartModuleQuiz: (lesson: LessonData, mod: LessonModule, modIndex: number) => void;
   onSaveExercisePosition: (lessonId: string, index: number) => void;
   onSaveExerciseSubmission: (lessonId: string, record: ExerciseSubmissionRecord) => void;
   onBackToLibrary: () => void;
@@ -50,9 +59,12 @@ export function LessonReader({
   lessons,
   loadingLessons,
   activeLessonIndex,
+  activeModuleIndex,
   progress,
   onSelectLesson,
+  onSelectModule,
   onStartQuiz,
+  onStartModuleQuiz,
   onSaveExercisePosition,
   onSaveExerciseSubmission,
   onBackToLibrary,
@@ -69,6 +81,40 @@ export function LessonReader({
     ? progress.completedLessonIds.includes(activeLesson.id)
     : false;
   const quizRecord = activeLesson ? progress.quizResults[activeLesson.id] : undefined;
+
+  // Sequential verbatim modules (when present)
+  const modules = activeLesson?.modules || [];
+  const hasModules = modules.length > 0;
+  const safeModuleIndex = hasModules
+    ? Math.max(0, Math.min(activeModuleIndex, modules.length - 1))
+    : 0;
+  const activeModule = hasModules ? modules[safeModuleIndex] : null;
+  const completedModuleIds = progress.completedModuleIds || [];
+  const isActiveModuleCompleted = activeModule
+    ? isCompleted || completedModuleIds.includes(activeModule.id)
+    : true;
+  const activeModuleResult = activeModule
+    ? progress.moduleQuizResults?.[activeModule.id]
+    : undefined;
+  const hasNextModule = hasModules && safeModuleIndex + 1 < modules.length;
+  const nextModuleUnlocked = hasNextModule
+    ? isModuleUnlocked(safeModuleIndex + 1, modules, completedModuleIds, isCompleted)
+    : false;
+  const allModulesDone = activeLesson
+    ? areAllModulesCompleted(activeLesson, completedModuleIds, isCompleted)
+    : true;
+  const completedModulesInLesson = modules.filter(
+    (m) => isCompleted || completedModuleIds.includes(m.id)
+  ).length;
+
+  const resumableModuleQuizAttempt: SavedQuizAttempt | null =
+    activeLesson && activeModule
+      ? pickNewerQuizAttempt(
+          loadSavedQuizAttempt(scopeId, course.id, activeModule.id),
+          progress.moduleQuizDrafts?.[activeModule.id] ?? null
+        )
+      : null;
+
   const lessonExerciseSubs = activeLesson
     ? progress.exerciseSubmissions?.[activeLesson.id] || {}
     : {};
@@ -76,7 +122,7 @@ export function LessonReader({
     ? computeExerciseProgress(activeLesson.exercises, lessonExerciseSubs, QUIZ_PASS_THRESHOLD)
     : computeExerciseProgress([], {});
   const hasExercises = exerciseSummary.total > 0;
-  const canTakeQuiz = !hasExercises || exerciseSummary.passed || isCompleted;
+  const canTakeQuiz = allModulesDone && (!hasExercises || exerciseSummary.passed || isCompleted);
   const resumableQuizAttempt: SavedQuizAttempt | null = activeLesson
     ? pickNewerQuizAttempt(
         loadSavedQuizAttempt(scopeId, course.id, activeLesson.id),
@@ -165,7 +211,13 @@ export function LessonReader({
                             isActive ? 'text-white/80' : 'text-[#182230]/55'
                           }`}
                         >
-                          {passed ? 'Passed' : unlocked ? 'Unlocked' : 'Locked · Pass previous quiz'}
+                          {passed
+                            ? 'Passed'
+                            : unlocked
+                              ? lesson.modules?.length
+                                ? `${lesson.modules.length} ${lesson.modules.length === 1 ? 'module' : 'modules'}`
+                                : 'Unlocked'
+                              : 'Locked · Pass previous quiz'}
                         </span>
                       </span>
                     </button>
@@ -259,6 +311,14 @@ export function LessonReader({
                     </span>
                     <span aria-hidden="true">·</span>
                     <span>{activeLesson.estimatedMinutes} min study</span>
+                    {hasModules && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="text-[#1D4ED8] font-medium">
+                          {completedModulesInLesson}/{modules.length} modules passed
+                        </span>
+                      </>
+                    )}
                   </div>
 
                   {(activeLesson.fullPageImageUrl || activeLesson.rawText) && (
@@ -268,7 +328,7 @@ export function LessonReader({
                       className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-semibold text-[#182230] bg-[#182230]/5 hover:bg-[#182230]/10 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <Eye className="w-3.5 h-3.5 text-[#1D4ED8]" aria-hidden="true" />
-                      <span>{showSourceCapture ? 'Hide Original Page' : 'Original Page Shot & Text'}</span>
+                      <span>{showSourceCapture ? 'Hide Original Text' : 'Inspect Full Text'}</span>
                     </button>
                   )}
                 </div>
@@ -280,7 +340,7 @@ export function LessonReader({
                 {activeLesson.learningObjectives.length > 0 && (
                   <div className="pt-2 border-t border-[#182230]/10 space-y-2">
                     <h2 className="text-xs font-semibold text-[#182230]/65">
-                      What you will master
+                      Learning Objectives
                     </h2>
                     <ul className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-1.5 text-sm text-[#182230]/80">
                       {activeLesson.learningObjectives.map((obj, i) => (
@@ -305,7 +365,7 @@ export function LessonReader({
                 )}
               </header>
 
-              {/* Optional Source Page Shot & Extracted Raw Text Drawer */}
+              {/* Optional Full Source Text Drawer */}
               {showSourceCapture && (
                 <section
                   aria-label="Original captured page and extracted text"
@@ -314,12 +374,17 @@ export function LessonReader({
                   <div className="flex items-center justify-between gap-4">
                     <h2 className="text-base font-semibold text-[#182230] flex items-center gap-2">
                       <FileText className="w-4 h-4 text-[#1D4ED8]" aria-hidden="true" />
-                      <span>Captured Source Page & Saved Text</span>
+                      <span>Full Source Text ({activeLesson.rawText.length.toLocaleString()} chars)</span>
                     </h2>
                     {activeLesson.sourceUrl && (
-                      <span className="text-xs font-mono text-[#182230]/60 truncate max-w-xs">
-                        {activeLesson.sourceUrl}
-                      </span>
+                      <a
+                        href={activeLesson.sourceUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-xs font-mono text-[#1D4ED8] hover:underline truncate max-w-xs"
+                      >
+                        OpenStax Source
+                      </a>
                     )}
                   </div>
 
@@ -334,127 +399,264 @@ export function LessonReader({
                     </div>
                   )}
 
-                  <details className="group">
-                    <summary className="text-xs font-semibold text-[#1D4ED8] cursor-pointer py-1">
-                      Inspect saved extracted text ({activeLesson.rawText.length.toLocaleString()} characters)
-                    </summary>
-                    <pre className="mt-3 p-4 bg-[#F7F8FA] border border-[#182230]/10 rounded-xl text-xs font-mono text-[#182230]/80 whitespace-pre-wrap max-h-64 overflow-y-auto leading-relaxed">
-                      {activeLesson.rawText}
-                    </pre>
-                  </details>
+                  <pre className="p-4 bg-[#F7F8FA] border border-[#182230]/10 rounded-xl text-xs font-mono text-[#182230]/80 whitespace-pre-wrap max-h-80 overflow-y-auto leading-relaxed">
+                    {activeLesson.rawText}
+                  </pre>
                 </section>
               )}
 
-              {/* Bite-Sized Study Chunks */}
-              <div className="space-y-5">
-                {activeLesson.chunks.map((chunk, cIdx) => (
-                  <section
-                    key={chunk.id}
-                    className="bg-white border border-[#182230]/10 rounded-2xl p-6 md:p-8 space-y-5"
-                  >
-                    <div className="space-y-2">
-                      <span className="font-mono text-xs font-medium text-[#1D4ED8] tabular-nums">
-                        {String(cIdx + 1).padStart(2, '0')} / Bite-Sized Concept
+              {/* Verbatim Sequential Module Reader */}
+              {hasModules && activeModule ? (
+                <div className="space-y-5">
+                  {/* Module Stepper Bar */}
+                  <div className="bg-white border border-[#182230]/10 rounded-2xl p-4 sm:p-5 space-y-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="text-xs font-semibold text-[#182230]">
+                        Lesson Modules · Read & pass in order
+                      </p>
+                      <span className="text-xs font-mono tabular-nums text-[#182230]/65">
+                        Module {safeModuleIndex + 1} of {modules.length}
                       </span>
-                      <h2 className="text-xl font-semibold text-[#182230] leading-snug">
-                        {chunk.heading}
-                      </h2>
                     </div>
 
-                    <p className="text-[15.5px] text-[#182230]/85 leading-relaxed max-w-[70ch]">
-                      {chunk.simpleExplanation}
-                    </p>
-
-                    {chunk.coreDetails.length > 0 && (
-                      <div className="space-y-2 pt-1">
-                        <h3 className="text-xs font-semibold text-[#182230]/60">
-                          Core Details
-                        </h3>
-                        <ul className="space-y-2">
-                          {chunk.coreDetails.map((detail, dIdx) => (
-                            <li
-                              key={dIdx}
-                              className="flex items-start gap-2.5 text-sm text-[#182230]/85 leading-relaxed"
-                            >
-                              <span
-                                className="w-1.5 h-1.5 rounded-full bg-[#1D4ED8] mt-2 shrink-0"
-                                aria-hidden="true"
-                              />
-                              <span>{detail}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-
-                    {chunk.formulaText && (
-                      <div className="p-4 rounded-xl bg-[#F7F8FA] border border-[#182230]/12 space-y-1">
-                        <span className="block text-[11px] font-semibold text-[#182230]/60">
-                          Key Formula
-                        </span>
-                        <p className="font-mono text-sm md:text-base font-medium text-[#182230] break-words">
-                          {chunk.formulaText}
-                        </p>
-                      </div>
-                    )}
-
-                    {/* Inline Captured Figures & Formulas for this exact section */}
-                    {chunk.captures && chunk.captures.length > 0 && (
-                      <div className="space-y-4 pt-1">
-                        {chunk.captures.map((cap) => (
-                          <figure
-                            key={cap.id}
-                            className="border border-[#182230]/12 rounded-xl overflow-hidden bg-[#F7F8FA]"
+                    <div className="flex flex-wrap gap-2">
+                      {modules.map((mod, mIdx) => {
+                        const unlocked = isModuleUnlocked(
+                          mIdx,
+                          modules,
+                          completedModuleIds,
+                          isCompleted
+                        );
+                        const done = isCompleted || completedModuleIds.includes(mod.id);
+                        const isActiveMod = mIdx === safeModuleIndex;
+                        return (
+                          <button
+                            key={mod.id}
+                            type="button"
+                            disabled={!unlocked}
+                            onClick={() => onSelectModule(activeLesson.id, mIdx)}
+                            className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:cursor-not-allowed ${
+                              isActiveMod
+                                ? 'bg-[#1D4ED8] text-white'
+                                : done
+                                  ? 'bg-[#F7F8FA] border border-[#1D4ED8]/35 text-[#1D4ED8] hover:bg-[#1D4ED8]/8'
+                                  : unlocked
+                                    ? 'bg-[#F7F8FA] border border-[#182230]/15 text-[#182230] hover:border-[#1D4ED8]'
+                                    : 'bg-[#F7F8FA] border border-[#182230]/8 text-[#182230]/40'
+                            }`}
                           >
-                            <div className="p-3 bg-white flex items-center justify-center">
-                              <img
-                                src={cap.imageUrl}
-                                alt={cap.caption}
-                                className={
-                                  cap.kind === 'formula'
-                                    ? 'max-h-28 w-auto object-contain'
-                                    : 'max-h-80 w-auto object-contain rounded'
-                                }
-                                referrerPolicy="no-referrer"
-                              />
-                            </div>
-                            <figcaption className="px-4 py-2.5 border-t border-[#182230]/10 text-xs text-[#182230]/75 leading-relaxed">
-                              <span className="font-semibold text-[#182230]">
-                                {cap.kind === 'formula' ? 'Captured Formula: ' : 'Captured Figure: '}
-                              </span>
-                              {cap.caption}
-                            </figcaption>
-                          </figure>
-                        ))}
-                      </div>
-                    )}
+                            {done ? (
+                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            ) : !unlocked ? (
+                              <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            ) : null}
+                            <span className="font-mono tabular-nums">M{mIdx + 1}</span>
+                            <span className="hidden sm:inline truncate max-w-[140px]">
+                              {mod.title.replace(/^Module\s+\d+:\s*/i, '')}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
 
-                    {chunk.exampleWalkthrough && (
-                      <div className="p-5 rounded-xl bg-[#182230]/[0.03] border border-[#182230]/10 space-y-2">
-                        <h3 className="text-xs font-semibold text-[#1D4ED8]">
-                          {chunk.exampleTitle || 'Worked Example'}
+                  {/* Active Verbatim Module Content Card */}
+                  <section
+                    key={activeModule.id}
+                    aria-label={activeModule.title}
+                    className="bg-white border border-[#182230]/10 rounded-2xl p-6 md:p-8 space-y-6"
+                  >
+                    <div className="space-y-1.5 pb-4 border-b border-[#182230]/10">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono tabular-nums text-[#1D4ED8]">
+                        <span>
+                          MODULE {safeModuleIndex + 1} OF {modules.length} · FULL TEXTBOOK TEXT
+                        </span>
+                        <span className="text-[#182230]/60">
+                          ~{activeModule.estimatedMinutes} min read
+                        </span>
+                      </div>
+                      <h2 className="text-xl md:text-2xl font-bold text-[#182230] leading-snug">
+                        {activeModule.title}
+                      </h2>
+                      {activeModuleResult && (
+                        <p className="text-xs font-medium text-[#1D4ED8] flex items-center gap-1.5 pt-1">
+                          <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span className="tabular-nums">
+                            Module Quiz Passed ({activeModuleResult.score}/{activeModuleResult.total} · {activeModuleResult.percentage}%)
+                          </span>
+                        </p>
+                      )}
+                    </div>
+
+                    <VerbatimBlockRenderer blocks={activeModule.blocks} />
+
+                    {/* Module-Specific Quiz Gate (5–10 randomized questions, separate from exercises) */}
+                    <div className="pt-5 border-t border-[#182230]/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div className="space-y-1">
+                        <h3 className="text-base font-semibold text-[#182230]">
+                          {isActiveModuleCompleted
+                            ? `Module ${safeModuleIndex + 1} Completed`
+                            : `Pass Module ${safeModuleIndex + 1} Check (5–10 Questions)`}
                         </h3>
-                        <p className="text-sm text-[#182230]/85 leading-relaxed whitespace-pre-line">
-                          {chunk.exampleWalkthrough}
+                        <p className="text-xs text-[#182230]/70">
+                          {isActiveModuleCompleted
+                            ? hasNextModule
+                              ? 'You unlocked the next module. Continue reading or retake a fresh randomized module quiz.'
+                              : 'All modules complete! Scroll down to complete the Conceptual Questions & Problems & Exercises.'
+                            : 'Answer 5–10 randomized questions drawn strictly from this module (70% needed) to unlock the next module. Separate from end-of-lesson exercises.'}
                         </p>
                       </div>
-                    )}
+
+                      <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => onStartModuleQuiz(activeLesson, activeModule, safeModuleIndex)}
+                          className="min-h-[46px] px-5 py-2.5 bg-[#1D4ED8] text-white text-xs sm:text-sm font-semibold rounded-xl hover:bg-[#1D4ED8]/90 transition-colors whitespace-nowrap cursor-pointer"
+                        >
+                          {resumableModuleQuizAttempt
+                            ? `Resume M${safeModuleIndex + 1} Quiz (Q${resumableModuleQuizAttempt.currentIndex + 1}/${resumableModuleQuizAttempt.questions.length})`
+                            : isActiveModuleCompleted
+                              ? `Retake M${safeModuleIndex + 1} Quiz`
+                              : `Take Module ${safeModuleIndex + 1} Quiz`}
+                        </button>
+
+                        {hasNextModule && nextModuleUnlocked && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onSelectModule(activeLesson.id, safeModuleIndex + 1);
+                              window.scrollTo({ top: 0, behavior: 'smooth' });
+                            }}
+                            className="min-h-[46px] px-4 py-2.5 bg-[#182230]/6 text-[#182230] text-xs sm:text-sm font-semibold rounded-xl hover:bg-[#182230]/12 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                          >
+                            <span>Next Module</span>
+                            <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   </section>
-                ))}
-              </div>
+                </div>
+              ) : (
+                /* Fallback Bite-Sized Chunks for non-module courses */
+                <div className="space-y-5">
+                  {activeLesson.chunks.map((chunk, cIdx) => (
+                    <section
+                      key={chunk.id}
+                      className="bg-white border border-[#182230]/10 rounded-2xl p-6 md:p-8 space-y-5"
+                    >
+                      <div className="space-y-2">
+                        <span className="font-mono text-xs font-medium text-[#1D4ED8] tabular-nums">
+                          {String(cIdx + 1).padStart(2, '0')} / Study Concept
+                        </span>
+                        <h2 className="text-xl font-semibold text-[#182230] leading-snug">
+                          {chunk.heading}
+                        </h2>
+                      </div>
+
+                      <p className="text-[15.5px] text-[#182230]/85 leading-relaxed max-w-[70ch]">
+                        {chunk.simpleExplanation}
+                      </p>
+
+                      {chunk.coreDetails.length > 0 && (
+                        <div className="space-y-2 pt-1">
+                          <h3 className="text-xs font-semibold text-[#182230]/60">
+                            Core Details
+                          </h3>
+                          <ul className="space-y-2">
+                            {chunk.coreDetails.map((detail, dIdx) => (
+                              <li
+                                key={dIdx}
+                                className="flex items-start gap-2.5 text-sm text-[#182230]/85 leading-relaxed"
+                              >
+                                <span
+                                  className="w-1.5 h-1.5 rounded-full bg-[#1D4ED8] mt-2 shrink-0"
+                                  aria-hidden="true"
+                                />
+                                <span>{detail}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
+                      {chunk.formulaText && (
+                        <div className="p-4 rounded-xl bg-[#F7F8FA] border border-[#182230]/12 space-y-1">
+                          <span className="block text-[11px] font-semibold text-[#182230]/60">
+                            Key Formula
+                          </span>
+                          <p className="font-mono text-sm md:text-base font-medium text-[#182230] break-words">
+                            {chunk.formulaText}
+                          </p>
+                        </div>
+                      )}
+
+                      {chunk.captures && chunk.captures.length > 0 && (
+                        <div className="space-y-4 pt-1">
+                          {chunk.captures.map((cap) => (
+                            <figure
+                              key={cap.id}
+                              className="border border-[#182230]/12 rounded-xl overflow-hidden bg-[#F7F8FA]"
+                            >
+                              <div className="p-3 bg-white flex items-center justify-center">
+                                <img
+                                  src={cap.imageUrl}
+                                  alt={cap.caption}
+                                  className={
+                                    cap.kind === 'formula'
+                                      ? 'max-h-28 w-auto object-contain'
+                                      : 'max-h-80 w-auto object-contain rounded'
+                                  }
+                                  referrerPolicy="no-referrer"
+                                />
+                              </div>
+                              <figcaption className="px-4 py-2.5 border-t border-[#182230]/10 text-xs text-[#182230]/75 leading-relaxed">
+                                <span className="font-semibold text-[#182230]">
+                                  {cap.kind === 'formula' ? 'Captured Formula: ' : 'Captured Figure: '}
+                                </span>
+                                {cap.caption}
+                              </figcaption>
+                            </figure>
+                          ))}
+                        </div>
+                      )}
+
+                      {chunk.exampleWalkthrough && (
+                        <div className="p-5 rounded-xl bg-[#182230]/[0.03] border border-[#182230]/10 space-y-2">
+                          <h3 className="text-xs font-semibold text-[#1D4ED8]">
+                            {chunk.exampleTitle || 'Worked Example'}
+                          </h3>
+                          <p className="text-sm text-[#182230]/85 leading-relaxed whitespace-pre-line">
+                            {chunk.exampleWalkthrough}
+                          </p>
+                        </div>
+                      )}
+                    </section>
+                  ))}
+                </div>
+              )}
 
               {/* OpenStax Conceptual Questions & Problems & Exercises Workbook */}
               {hasExercises && (
-                <PracticeExercisesSection
-                  scopeId={scopeId}
-                  courseId={course.id}
-                  lesson={activeLesson}
-                  submissions={lessonExerciseSubs}
-                  savedPosition={progress.exercisePositions?.[activeLesson.id] ?? null}
-                  onSavePosition={onSaveExercisePosition}
-                  onSaveSubmission={onSaveExerciseSubmission}
-                  onUnlockIfComplete={() => {}}
-                />
+                allModulesDone ? (
+                  <PracticeExercisesSection
+                    scopeId={scopeId}
+                    courseId={course.id}
+                    lesson={activeLesson}
+                    submissions={lessonExerciseSubs}
+                    savedPosition={progress.exercisePositions?.[activeLesson.id] ?? null}
+                    onSavePosition={onSaveExercisePosition}
+                    onSaveSubmission={onSaveExerciseSubmission}
+                    onUnlockIfComplete={() => {}}
+                  />
+                ) : (
+                  <div className="bg-white border border-[#182230]/10 rounded-2xl p-6 flex items-center gap-3 text-sm text-[#182230]/70">
+                    <Lock className="w-4 h-4 text-[#182230]/50 shrink-0" aria-hidden="true" />
+                    <span>
+                      Pass all {modules.length} module quizzes above ({completedModulesInLesson}/{modules.length} completed) to unlock the {exerciseSummary.total} OpenStax Conceptual Questions &amp; Problems &amp; Exercises for this lesson.
+                    </span>
+                  </div>
+                )
               )}
 
               {/* End-of-Topic Mastery Gate */}
@@ -463,18 +665,22 @@ export function LessonReader({
                   <h2 className="text-lg font-semibold text-[#182230]">
                     {isCompleted
                       ? 'Topic Completed'
-                      : canTakeQuiz
-                        ? 'Ready to Unlock the Next Topic?'
-                        : 'Finish the Practice Workbook First'}
+                      : !allModulesDone
+                        ? 'Finish All Modules First'
+                        : canTakeQuiz
+                          ? 'Ready to Unlock the Next Topic?'
+                          : 'Finish the Practice Workbook First'}
                   </h2>
                   <p className="text-sm text-[#182230]/70">
                     {isCompleted
                       ? 'You passed this topic mastery check. You can retake a fresh randomized quiz or continue forward.'
-                      : !canTakeQuiz
-                        ? exerciseSummary.allGraded
-                          ? `All ${exerciseSummary.total} questions graded (${exerciseSummary.avgScorePct}% average). Revise missed questions to reach ${QUIZ_PASS_THRESHOLD}% and unlock the Mastery Check.`
-                          : `Complete and grade all ${exerciseSummary.total} OpenStax questions one by one (${exerciseSummary.gradedCount}/${exerciseSummary.total} graded) to unlock the Mastery Check and next topic.`
-                        : 'Answer randomized questions one by one (70% needed) to complete this topic and unlock the next lesson.'}
+                      : !allModulesDone
+                        ? `Complete all ${modules.length} module checks (${completedModulesInLesson}/${modules.length} done) before taking the final Topic Mastery Check.`
+                        : !canTakeQuiz
+                          ? exerciseSummary.allGraded
+                            ? `All ${exerciseSummary.total} questions graded (${exerciseSummary.avgScorePct}% average). Revise missed questions to reach ${QUIZ_PASS_THRESHOLD}% and unlock the Mastery Check.`
+                            : `Complete and grade all ${exerciseSummary.total} OpenStax questions one by one (${exerciseSummary.gradedCount}/${exerciseSummary.total} graded) to unlock the Mastery Check and next topic.`
+                          : 'Answer randomized questions one by one (70% needed) to complete this topic and unlock the next lesson.'}
                   </p>
                 </div>
 
@@ -489,9 +695,11 @@ export function LessonReader({
                       ? `Resume Mastery Check (Q${resumableQuizAttempt.currentIndex + 1}/${resumableQuizAttempt.questions.length})`
                       : isCompleted
                         ? 'Retake Mastery Check'
-                        : canTakeQuiz
-                          ? 'Take Topic Mastery Check'
-                          : `Workbook ${exerciseSummary.gradedCount}/${exerciseSummary.total}`}
+                        : !allModulesDone
+                          ? `Modules ${completedModulesInLesson}/${modules.length}`
+                          : canTakeQuiz
+                            ? 'Take Topic Mastery Check'
+                            : `Workbook ${exerciseSummary.gradedCount}/${exerciseSummary.total}`}
                   </button>
 
                   {hasNext && nextUnlocked && (

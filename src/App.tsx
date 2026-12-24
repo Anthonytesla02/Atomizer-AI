@@ -15,7 +15,9 @@ import { BounceScreenModal } from './components/BounceScreenModal';
 import { CloudSyncCard, type CloudSyncState } from './components/CloudSyncCard';
 import { CourseLibrary } from './components/CourseLibrary';
 import { CoursePortal } from './components/CoursePortal';
+import { ContributionHeatmap } from './components/ContributionHeatmap';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { FloatingTutorAvatar } from './components/FloatingTutorAvatar';
 import { FocusLockView } from './components/FocusLockView';
 import { LessonReader } from './components/LessonReader';
 import { TopicQuizModal } from './components/TopicQuizModal';
@@ -84,12 +86,16 @@ import {
   isSessionExpired,
   type StudyAttemptEvent,
 } from './utils/studyLogic';
+import {
+  computeContributionHeatmap,
+} from './utils/contributionStreak';
 import type {
   CourseProgress,
   CourseRecord,
   ExerciseSubmissionRecord,
   FullCourseBundle,
   LessonData,
+  LessonModule,
   LessonQuizResult,
   SavedQuizAttempt,
 } from './types/course';
@@ -172,14 +178,30 @@ function mergeBundledExercises(courseId: string, lessons: LessonData[]): LessonD
   );
   if (!matchedBundle) return lessons;
   return lessons.map((lesson, idx) => {
-    if (lesson.exercises && lesson.exercises.length > 0) return lesson;
     const bundled =
       matchedBundle.lessons.find((bl) => bl.id === lesson.id) ||
       matchedBundle.lessons[lesson.order ?? idx];
-    if (bundled?.exercises && bundled.exercises.length > 0) {
-      return { ...lesson, exercises: bundled.exercises };
+    if (!bundled) return lesson;
+    const next: LessonData = { ...lesson };
+    let changed = false;
+    if ((!lesson.exercises || lesson.exercises.length === 0) && bundled.exercises && bundled.exercises.length > 0) {
+      next.exercises = bundled.exercises;
+      changed = true;
     }
-    return lesson;
+    // Always hydrate verbatim textbook modules when the local edition is newer
+    if (
+      bundled.modules &&
+      bundled.modules.length > 0 &&
+      (!lesson.modules || lesson.modules.length === 0 || (lesson.contentVersion || 0) < (bundled.contentVersion || 2))
+    ) {
+      next.modules = bundled.modules;
+      next.rawText = bundled.rawText;
+      next.learningObjectives = bundled.learningObjectives;
+      next.estimatedMinutes = Math.max(lesson.estimatedMinutes || 5, bundled.estimatedMinutes || 5);
+      next.contentVersion = bundled.contentVersion || 2;
+      changed = true;
+    }
+    return changed ? next : lesson;
   });
 }
 
@@ -237,7 +259,13 @@ function StudyApp() {
   const [activeCourseId, setActiveCourseId] = useState<string>(DEFAULT_CHEM_BUNDLE.course.id);
   const [loadingActiveLessons, setLoadingActiveLessons] = useState(false);
   const [activeLessonIndex, setActiveLessonIndex] = useState(0);
+  const [activeModuleIndex, setActiveModuleIndex] = useState(0);
   const [quizLesson, setQuizLesson] = useState<LessonData | null>(null);
+  const [quizModule, setQuizModule] = useState<{
+    lesson: LessonData;
+    module: LessonModule;
+    modIndex: number;
+  } | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [dismissedDefaultIds, setDismissedDefaultIds] = useState<string[]>(() =>
@@ -712,6 +740,28 @@ function StudyApp() {
     [courses, lessonsByCourse, progressMap, attemptHistory]
   );
 
+  const heatmapSummaryFull = useMemo(
+    () =>
+      computeContributionHeatmap({
+        courses,
+        progressMap,
+        attemptHistory,
+        weeksCount: 52,
+      }),
+    [courses, progressMap, attemptHistory]
+  );
+
+  const heatmapSummaryCompact = useMemo(
+    () =>
+      computeContributionHeatmap({
+        courses,
+        progressMap,
+        attemptHistory,
+        weeksCount: 52,
+      }),
+    [courses, progressMap, attemptHistory]
+  );
+
   const activeCourse = useMemo(
     () => courses.find((c) => c.id === activeCourseId) || courses[0],
     [courses, activeCourseId]
@@ -1168,6 +1218,7 @@ function StudyApp() {
 
   function handleRecordQuizAttempt(attempt: {
     lesson: LessonData;
+    module?: LessonModule | null;
     score: number;
     total: number;
     percentage: number;
@@ -1176,23 +1227,103 @@ function StudyApp() {
   }) {
     if (!activeCourse) return;
     const scopeId = user?.uid || 'guest';
+    const isMod = Boolean(attempt.module);
     const nextEvent: StudyAttemptEvent = {
-      id: `${activeCourse.id}-${attempt.lesson.id}-${Date.now().toString(36)}`,
+      id: `${activeCourse.id}-${isMod ? attempt.module!.id : attempt.lesson.id}-${Date.now().toString(36)}${isMod ? ':mod' : ''}`,
       courseId: activeCourse.id,
       courseTitle: activeCourse.title,
-      lessonId: attempt.lesson.id,
-      lessonTitle: attempt.lesson.title,
+      lessonId: isMod ? attempt.module!.id : attempt.lesson.id,
+      lessonTitle: isMod ? attempt.module!.title : attempt.lesson.title,
       score: attempt.score,
       total: attempt.total,
       percentage: attempt.percentage,
       passed: attempt.passed,
-      estimatedMinutes: attempt.lesson.estimatedMinutes,
+      estimatedMinutes: isMod ? attempt.module!.estimatedMinutes : attempt.lesson.estimatedMinutes,
       timestamp: attempt.completedAt,
     };
     setAttemptHistory((prev) => {
       const next = [nextEvent, ...prev].slice(0, 200);
       saveAttemptHistory(scopeId, next);
       return next;
+    });
+  }
+
+  function handleSelectModule(lessonId: string, moduleIndex: number) {
+    const safeIdx = Math.max(0, Math.floor(moduleIndex));
+    setActiveModuleIndex(safeIdx);
+    if (!activeCourse) return;
+    void persistCourseProgress(activeCourse.id, (prev) => ({
+      ...prev,
+      currentLessonId: lessonId,
+      modulePositions: {
+        ...(prev.modulePositions || {}),
+        [lessonId]: safeIdx,
+      },
+    }));
+  }
+
+  async function handlePassModuleQuiz(result: LessonQuizResult, moveNext: boolean) {
+    if (!activeCourse || !quizModule) return;
+    const { lesson, module: mod, modIndex } = quizModule;
+    const mods = lesson.modules || [];
+    const nextModIdx = modIndex + 1;
+    const hasNextMod = nextModIdx < mods.length;
+
+    await persistCourseProgress(activeCourse.id, (prev) => {
+      const existingDone = prev.completedModuleIds || [];
+      const nextDone = existingDone.includes(mod.id)
+        ? existingDone
+        : [...existingDone, mod.id];
+      const nextDrafts = { ...(prev.moduleQuizDrafts || {}) };
+      delete nextDrafts[mod.id];
+      const nextPositions = {
+        ...(prev.modulePositions || {}),
+        [lesson.id]: moveNext && hasNextMod ? nextModIdx : modIndex,
+      };
+      return {
+        ...prev,
+        completedModuleIds: nextDone,
+        moduleQuizResults: {
+          ...(prev.moduleQuizResults || {}),
+          [mod.id]: result,
+        },
+        moduleQuizDrafts: nextDrafts,
+        modulePositions: nextPositions,
+        currentLessonId: lesson.id,
+      };
+    });
+
+    if (moveNext) {
+      setQuizModule(null);
+      if (hasNextMod) {
+        setActiveModuleIndex(nextModIdx);
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }
+
+  function handleSaveModuleQuizDraft(attempt: SavedQuizAttempt) {
+    if (!activeCourse || !attempt.moduleId) return;
+    const modId = attempt.moduleId;
+    void persistCourseProgress(activeCourse.id, (prev) => ({
+      ...prev,
+      moduleQuizDrafts: {
+        ...(prev.moduleQuizDrafts || {}),
+        [modId]: attempt,
+      },
+    }));
+  }
+
+  function handleClearModuleQuizDraft(draftKey: string) {
+    if (!activeCourse) return;
+    void persistCourseProgress(activeCourse.id, (prev) => {
+      if (!prev.moduleQuizDrafts || !(draftKey in prev.moduleQuizDrafts)) return prev;
+      const nextDrafts = { ...prev.moduleQuizDrafts };
+      delete nextDrafts[draftKey];
+      return {
+        ...prev,
+        moduleQuizDrafts: nextDrafts,
+      };
     });
   }
 
@@ -1604,6 +1735,13 @@ function StudyApp() {
             onSelectCourse={(id) => void handleSelectCourse(id)}
             onDeleteCourse={(id) => void handleDeleteCourse(id)}
             onOpenPortal={() => setView('portal')}
+            heatmapSlot={
+              <ContributionHeatmap
+                summary={heatmapSummaryCompact}
+                compact
+                onOpenAnalytics={() => setView('analytics')}
+              />
+            }
           />
         )}
 
@@ -1676,6 +1814,7 @@ function StudyApp() {
                 setView('library');
               }
             }}
+            heatmapSlot={<ContributionHeatmap summary={heatmapSummaryFull} />}
             syncSlot={syncCardNode}
           />
         )}
@@ -1687,19 +1826,31 @@ function StudyApp() {
             lessons={activeLessons}
             loadingLessons={loadingActiveLessons}
             activeLessonIndex={activeLessonIndex}
+            activeModuleIndex={activeModuleIndex}
             progress={activeProgress}
             onSelectLesson={(idx) => {
               setActiveLessonIndex(idx);
               const chosen = activeLessons[idx];
               if (chosen) {
+                const savedModPos = activeProgress.modulePositions?.[chosen.id] ?? 0;
+                const clampedMod = chosen.modules?.length
+                  ? Math.max(0, Math.min(savedModPos, chosen.modules.length - 1))
+                  : 0;
+                setActiveModuleIndex(clampedMod);
                 void persistCourseProgress(activeCourse.id, (prev) => ({
                   ...prev,
                   currentLessonId: chosen.id,
                 }));
+              } else {
+                setActiveModuleIndex(0);
               }
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
+            onSelectModule={handleSelectModule}
             onStartQuiz={(lesson) => setQuizLesson(lesson)}
+            onStartModuleQuiz={(lesson, mod, modIndex) =>
+              setQuizModule({ lesson, module: mod, modIndex })
+            }
             onSaveExercisePosition={handleSaveExercisePosition}
             onSaveExerciseSubmission={handleSaveExerciseSubmission}
             onBackToLibrary={() => setView('library')}
@@ -1792,6 +1943,26 @@ function StudyApp() {
         />
       )}
 
+      {/* Randomized Module Mastery Quiz Modal (5–10 Qs, separate from exercises & topic quiz) */}
+      {quizModule && activeCourse && (
+        <TopicQuizModal
+          scopeId={user?.uid || 'guest'}
+          courseId={activeCourse.id}
+          lesson={quizModule.lesson}
+          module={quizModule.module}
+          savedAttempt={activeProgress.moduleQuizDrafts?.[quizModule.module.id] ?? null}
+          hasNextLesson={activeLessonIndex + 1 < activeLessons.length}
+          hasNextModule={quizModule.modIndex + 1 < (quizModule.lesson.modules?.length || 0)}
+          onSaveAttempt={handleSaveModuleQuizDraft}
+          onClearAttempt={handleClearModuleQuizDraft}
+          onRecordAttempt={handleRecordQuizAttempt}
+          onPassAndContinue={(result, moveNext) =>
+            void handlePassModuleQuiz(result, moveNext)
+          }
+          onClose={() => setQuizModule(null)}
+        />
+      )}
+
       {/* Randomized Topic Mastery Quiz Modal */}
       {quizLesson && activeCourse && (
         <TopicQuizModal
@@ -1805,6 +1976,16 @@ function StudyApp() {
           onRecordAttempt={handleRecordQuizAttempt}
           onPassAndContinue={(result, moveNext) => void handlePassQuiz(result, moveNext)}
           onClose={() => setQuizLesson(null)}
+        />
+      )}
+
+      {/* Movable Floating Lesson-Grounded AI Tutor Avatar */}
+      {!bouncePreview && !quizLesson && !quizModule && (
+        <FloatingTutorAvatar
+          course={activeCourse || null}
+          lessons={activeLessons}
+          activeLessonIndex={activeLessonIndex}
+          activeModuleIndex={activeModuleIndex}
         />
       )}
 

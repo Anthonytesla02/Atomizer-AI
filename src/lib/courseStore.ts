@@ -356,7 +356,11 @@ export async function fetchUserProgressMap(uid: string): Promise<Record<string, 
       map[courseId] = {
         courseId,
         completedLessonIds: (data.completedLessonIds as string[]) || [],
+        completedModuleIds: (data.completedModuleIds as string[]) || [],
         quizResults: (data.quizResults as CourseProgress['quizResults']) || {},
+        moduleQuizResults: (data.moduleQuizResults as CourseProgress['moduleQuizResults']) || {},
+        modulePositions: (data.modulePositions as CourseProgress['modulePositions']) || {},
+        moduleQuizDrafts: (data.moduleQuizDrafts as CourseProgress['moduleQuizDrafts']) || {},
         exerciseSubmissions:
           (data.exerciseSubmissions as CourseProgress['exerciseSubmissions']) || {},
         exercisePositions:
@@ -385,7 +389,11 @@ export async function saveUserProgressToFirestore(
       courseId,
       ownerId: uid,
       completedLessonIds: progress.completedLessonIds,
+      ...(progress.completedModuleIds ? { completedModuleIds: progress.completedModuleIds.slice(0, 1200) } : {}),
       quizResults: progress.quizResults,
+      ...(progress.moduleQuizResults ? { moduleQuizResults: progress.moduleQuizResults } : {}),
+      ...(progress.modulePositions ? { modulePositions: progress.modulePositions } : {}),
+      ...(progress.moduleQuizDrafts ? { moduleQuizDrafts: progress.moduleQuizDrafts } : {}),
       ...(progress.exerciseSubmissions ? { exerciseSubmissions: progress.exerciseSubmissions } : {}),
       ...(progress.exercisePositions ? { exercisePositions: progress.exercisePositions } : {}),
       ...(progress.quizDrafts ? { quizDrafts: progress.quizDrafts } : {}),

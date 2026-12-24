@@ -5,6 +5,7 @@ import express from 'express';
 import multer from 'multer';
 import { createServer as createViteServer } from 'vite';
 import { gradeExerciseAnswer } from './server/exerciseGrader.ts';
+import { askLessonTutor, type TutorChatMessage } from './server/lessonTutor.ts';
 import {
   generateFreshQuizWithGemini,
   processOpenStaxLink,
@@ -14,7 +15,7 @@ import type { QuizQuestion } from './src/types/course.ts';
 
 const PORT = 3000;
 const app = express();
-app.use(express.json({ limit: '2mb' }));
+app.use(express.json({ limit: '4mb' }));
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -35,8 +36,8 @@ app.get('/api/courses/default', (_req, res) => {
     res.status(404).json({ error: 'Default course data not found.' });
     return;
   }
-  const json = fs.readFileSync(defaultPath, 'utf8');
-  res.type('application/json').send(json);
+  res.setHeader('Cache-Control', 'no-cache');
+  res.type('application/json').sendFile(defaultPath);
 });
 
 app.post('/api/courses/process-upload', upload.single('file'), async (req, res) => {
@@ -143,11 +144,13 @@ app.post('/api/courses/process-openstax', async (req, res) => {
 app.post('/api/quiz/generate', async (req, res) => {
   const lessonTitle = String(req.body?.lessonTitle || 'Lesson').trim();
   const rawText = String(req.body?.rawText || '').trim();
+  const count = Math.max(5, Math.min(10, Number(req.body?.count) || 5));
   const fallbackPool = Array.isArray(req.body?.fallbackPool) ? (req.body.fallbackPool as QuizQuestion[]) : [];
 
   const questions = await generateFreshQuizWithGemini({
     lessonTitle,
     rawText,
+    count,
     fallbackPool,
   });
   res.json({ questions });
@@ -171,6 +174,40 @@ app.post('/api/exercises/grade', async (req, res) => {
     kind,
   });
   res.json(result);
+});
+
+app.post('/api/tutor/ask', async (req, res) => {
+  const courseTitle = String(req.body?.courseTitle || 'Course').trim().slice(0, 200);
+  const lessonTitle = String(req.body?.lessonTitle || 'Lesson').trim().slice(0, 240);
+  const moduleTitle = req.body?.moduleTitle
+    ? String(req.body.moduleTitle).trim().slice(0, 240)
+    : undefined;
+  const contextText = String(req.body?.contextText || '').trim();
+  const question = String(req.body?.question || '').trim();
+  const history = Array.isArray(req.body?.history)
+    ? (req.body.history as TutorChatMessage[])
+    : [];
+
+  if (!contextText || !question) {
+    res.status(400).json({ error: 'Lesson content and a question are required.' });
+    return;
+  }
+
+  try {
+    const result = await askLessonTutor({
+      courseTitle,
+      lessonTitle,
+      moduleTitle,
+      contextText,
+      question,
+      history,
+    });
+    res.json(result);
+  } catch (err: unknown) {
+    const msg =
+      err instanceof Error ? err.message : 'The lesson tutor is temporarily unavailable.';
+    res.status(502).json({ error: msg });
+  }
 });
 
 async function startServer() {

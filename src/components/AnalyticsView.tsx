@@ -8,6 +8,7 @@ interface AnalyticsViewProps {
   onOpenLibrary: () => void;
   onResumeStudying: () => void;
   hasAnyCourse: boolean;
+  heatmapSlot?: ReactNode;
   syncSlot?: ReactNode;
 }
 
@@ -28,6 +29,7 @@ export function AnalyticsView({
   onOpenLibrary,
   onResumeStudying,
   hasAnyCourse,
+  heatmapSlot,
   syncSlot,
 }: AnalyticsViewProps) {
   const maxDailyAttempts = Math.max(1, ...metrics.dailyActivity.map((d) => d.attempts));
@@ -133,6 +135,8 @@ export function AnalyticsView({
           </p>
         </div>
       </div>
+
+      {heatmapSlot}
 
       {/* 2-Column Analytical Section */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">

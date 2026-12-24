@@ -874,11 +874,13 @@ export async function processOpenStaxLink(params: {
 export async function generateFreshQuizWithGemini(params: {
   lessonTitle: string;
   rawText: string;
+  count?: number;
   fallbackPool: QuizQuestion[];
 }): Promise<QuizQuestion[]> {
   if (!process.env.GEMINI_API_KEY) {
     return params.fallbackPool;
   }
+  const targetCount = Math.max(5, Math.min(10, Math.round(params.count || 6)));
   const quizSchema = {
     type: 'object',
     properties: {
@@ -902,7 +904,7 @@ export async function generateFreshQuizWithGemini(params: {
   try {
     const interaction = await ai.interactions.create({
       model: 'gemini-3.5-flash-lite',
-      input: `Generate 5 fresh, randomized multiple-choice questions for "${params.lessonTitle}" based strictly on this lesson content. Vary question angles (concepts, formulas, worked numerical examples).\n\n${params.rawText.slice(0, 7000)}`,
+      input: `Generate ${targetCount} fresh, randomized multiple-choice questions for "${params.lessonTitle}" grounded strictly in the provided text below. Vary question angles (definitions, formulas, worked examples, quantitative reasoning) and do NOT bring in facts outside this text.\n\n${params.rawText.slice(0, 9000)}`,
       response_format: {
         type: 'text',
         mime_type: 'application/json',
@@ -916,7 +918,7 @@ export async function generateFreshQuizWithGemini(params: {
     if (!parsed.questions || parsed.questions.length === 0) {
       return params.fallbackPool;
     }
-    return parsed.questions.map((q, idx) => ({
+    return parsed.questions.slice(0, 10).map((q, idx) => ({
       id: `ai-q-${Date.now()}-${idx}`,
       question: q.question,
       options: (q.options || []).slice(0, 4),

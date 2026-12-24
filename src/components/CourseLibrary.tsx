@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { ArrowRight, BookOpen, CheckCircle2, Lock, Plus, Search, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { CourseProgress, CourseRecord } from '../types/course';
@@ -10,6 +11,7 @@ interface CourseLibraryProps {
   onSelectCourse: (courseId: string) => void;
   onDeleteCourse: (courseId: string) => void;
   onOpenPortal: () => void;
+  heatmapSlot?: ReactNode;
 }
 
 export function CourseLibrary({
@@ -19,6 +21,7 @@ export function CourseLibrary({
   onSelectCourse,
   onDeleteCourse,
   onOpenPortal,
+  heatmapSlot,
 }: CourseLibraryProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [sourceFilter, setSourceFilter] = useState<'all' | 'openstax' | 'documents'>('all');
@@ -71,6 +74,8 @@ export function CourseLibrary({
           </div>
         </div>
       </section>
+
+      {heatmapSlot}
 
       {/* Library Filter & Search Bar */}
       <section aria-labelledby="library-heading" className="space-y-6">

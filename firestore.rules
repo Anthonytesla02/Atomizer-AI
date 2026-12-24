@@ -101,14 +101,22 @@ service cloud.firestore {
 
     function isValidProgress(data, courseId) {
       return data.keys().hasAll(['courseId', 'ownerId', 'completedLessonIds', 'quizResults', 'currentLessonId', 'updatedAt'])
-        && data.keys().hasOnly(['courseId', 'ownerId', 'completedLessonIds', 'quizResults', 'exerciseSubmissions', 'exercisePositions', 'quizDrafts', 'currentLessonId', 'updatedAt'])
+        && data.keys().hasOnly([
+          'courseId', 'ownerId', 'completedLessonIds', 'completedModuleIds',
+          'quizResults', 'moduleQuizResults', 'modulePositions', 'moduleQuizDrafts',
+          'exerciseSubmissions', 'exercisePositions', 'quizDrafts', 'currentLessonId', 'updatedAt'
+        ])
         && isValidId(data.courseId)
         && data.courseId == courseId
         && isValidId(data.ownerId)
         && data.ownerId == request.auth.uid
         && data.completedLessonIds is list && data.completedLessonIds.size() <= 400
         && (data.completedLessonIds.size() == 0 || data.completedLessonIds[0] is string)
+        && (!('completedModuleIds' in data) || (data.completedModuleIds is list && data.completedModuleIds.size() <= 1200))
         && data.quizResults is map
+        && (!('moduleQuizResults' in data) || data.moduleQuizResults is map)
+        && (!('modulePositions' in data) || data.modulePositions is map)
+        && (!('moduleQuizDrafts' in data) || data.moduleQuizDrafts is map)
         && (!('exerciseSubmissions' in data) || data.exerciseSubmissions is map)
         && (!('exercisePositions' in data) || data.exercisePositions is map)
         && (!('quizDrafts' in data) || data.quizDrafts is map)
@@ -167,7 +175,12 @@ service cloud.firestore {
           && incoming().courseId == existing().courseId
           && incoming().ownerId == existing().ownerId
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['completedLessonIds', 'quizResults', 'exerciseSubmissions', 'exercisePositions', 'quizDrafts', 'currentLessonId', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'completedLessonIds', 'completedModuleIds', 'quizResults',
+            'moduleQuizResults', 'modulePositions', 'moduleQuizDrafts',
+            'exerciseSubmissions', 'exercisePositions', 'quizDrafts',
+            'currentLessonId', 'updatedAt'
+          ]);
         allow delete: if isValidId(userId) && isValidId(courseId) && isOwner(userId);
       }
 

@@ -10,9 +10,11 @@ import { useEffect, useRef, useState } from 'react';
 import type {
   ActiveQuizQuestion,
   LessonData,
+  LessonModule,
   QuizQuestion,
   SavedQuizAttempt,
 } from '../types/course';
+import { pickModuleQuizCount } from '../utils/contributionStreak';
 import {
   clearSavedQuizAttempt,
   loadSavedQuizAttempt,
@@ -30,13 +32,17 @@ interface TopicQuizModalProps {
   scopeId: string;
   courseId: string;
   lesson: LessonData;
+  /** When provided, runs a module-specific check (5–10 randomized questions) separate from the lesson quiz & exercises. */
+  module?: LessonModule | null;
   savedAttempt?: SavedQuizAttempt | null;
   hasNextLesson: boolean;
+  hasNextModule?: boolean;
   onSaveAttempt?: (attempt: SavedQuizAttempt) => void;
-  onClearAttempt?: (lessonId: string) => void;
+  onClearAttempt?: (draftKey: string) => void;
   onPassAndContinue: (result: ReturnType<typeof formatQuizResultRecord>, moveNext: boolean) => void;
   onRecordAttempt?: (attempt: {
     lesson: LessonData;
+    module?: LessonModule | null;
     score: number;
     total: number;
     percentage: number;
@@ -50,14 +56,22 @@ export function TopicQuizModal({
   scopeId,
   courseId,
   lesson,
+  module: activeModule = null,
   savedAttempt,
   hasNextLesson,
+  hasNextModule = false,
   onSaveAttempt,
   onClearAttempt,
   onPassAndContinue,
   onRecordAttempt,
   onClose,
 }: TopicQuizModalProps) {
+  const isModuleQuiz = Boolean(activeModule);
+  const draftKey = activeModule ? activeModule.id : lesson.id;
+  const quizTitle = activeModule ? activeModule.title : lesson.title;
+  const quizPool = activeModule ? activeModule.quizPool : lesson.quizPool;
+  const contextText = activeModule ? activeModule.rawText : lesson.rawText;
+
   const [questions, setQuestions] = useState<ActiveQuizQuestion[]>([]);
   const [loadingQuiz, setLoadingQuiz] = useState(true);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -79,7 +93,8 @@ export function TopicQuizModal({
   ) {
     if (nextQuestions.length === 0) return;
     const payload: SavedQuizAttempt = {
-      lessonId: lesson.id,
+      lessonId: draftKey,
+      ...(activeModule ? { moduleId: activeModule.id } : {}),
       questions: nextQuestions,
       currentIndex: nextIndex,
       selectedAnswers: nextAnswers,
@@ -90,21 +105,20 @@ export function TopicQuizModal({
   }
 
   function clearProgress() {
-    clearSavedQuizAttempt(scopeId, courseId, lesson.id);
-    onClearAttempt?.(lesson.id);
+    clearSavedQuizAttempt(scopeId, courseId, draftKey);
+    onClearAttempt?.(draftKey);
   }
 
   async function initializeAttempt(forceNew = false) {
     if (!forceNew) {
-      const localSaved = loadSavedQuizAttempt(scopeId, courseId, lesson.id);
+      const localSaved = loadSavedQuizAttempt(scopeId, courseId, draftKey);
       const restored = pickNewerQuizAttempt(localSaved, savedAttempt ?? null);
-      if (restored && restored.lessonId === lesson.id && restored.questions.length > 0) {
+      if (restored && restored.lessonId === draftKey && restored.questions.length > 0) {
         setQuestions(restored.questions);
         setCurrentIndex(restored.currentIndex);
         setSelectedAnswers(restored.selectedAnswers);
         setIsFinished(false);
         setLoadingQuiz(false);
-        // Keep local cache synced if restored from newer remote attempt
         saveSavedQuizAttempt(scopeId, courseId, restored);
         return;
       }
@@ -117,29 +131,38 @@ export function TopicQuizModal({
     setSelectedAnswers({});
     setIsFinished(false);
 
+    const targetCount = isModuleQuiz ? pickModuleQuizCount(Math.max(quizPool.length, 6)) : 5;
     let generatedQuestions: ActiveQuizQuestion[] | null = null;
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 8000);
     try {
       const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
       const res = await fetch(`${apiBase}/api/quiz/generate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
-          lessonTitle: lesson.title,
-          rawText: lesson.rawText,
-          fallbackPool: lesson.quizPool,
+          lessonTitle: quizTitle,
+          rawText: contextText,
+          count: targetCount,
+          fallbackPool: quizPool,
         }),
       });
       if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
         const data = (await res.json()) as { questions?: QuizQuestion[] };
         if (data.questions && data.questions.length > 0) {
-          generatedQuestions = shuffleQuizForAttempt(data.questions, 5);
+          generatedQuestions = shuffleQuizForAttempt(data.questions, targetCount);
         }
       }
     } catch {
-      // fall back cleanly to lesson.quizPool
+      // fall back cleanly to module/lesson quizPool
+    } finally {
+      window.clearTimeout(timeoutId);
     }
 
-    const finalQuestions = generatedQuestions || shuffleQuizForAttempt(lesson.quizPool, 5);
+    const fallbackCount = isModuleQuiz ? Math.min(targetCount, quizPool.length) : 5;
+    const finalQuestions =
+      generatedQuestions || shuffleQuizForAttempt(quizPool, Math.max(1, fallbackCount));
     if (!isMountedRef.current) return;
 
     setQuestions(finalQuestions);
@@ -152,7 +175,7 @@ export function TopicQuizModal({
   useEffect(() => {
     void initializeAttempt(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lesson.id, scopeId, courseId]);
+  }, [draftKey, scopeId, courseId]);
 
   const currentQuestion = questions[currentIndex];
   const currentSelected = selectedAnswers[currentIndex];
@@ -174,7 +197,6 @@ export function TopicQuizModal({
     if (currentIndex + 1 < questions.length) {
       const nextIndex = currentIndex + 1;
       setCurrentIndex(nextIndex);
-      // Save the new current question immediately so reopening lands here, not on the last submitted question
       persistProgress(questions, nextIndex, selectedAnswers);
     } else {
       setIsFinished(true);
@@ -184,6 +206,7 @@ export function TopicQuizModal({
       const completedAt = new Date().toISOString();
       onRecordAttempt?.({
         lesson,
+        module: activeModule,
         score: report.score,
         total: report.total,
         percentage: report.percentage,
@@ -196,6 +219,13 @@ export function TopicQuizModal({
     }
   }
 
+  const canMoveForward = isModuleQuiz ? hasNextModule : hasNextLesson;
+  const forwardLabel = isModuleQuiz
+    ? hasNextModule
+      ? 'Continue to Next Module'
+      : 'Finish Modules & Open Workbook'
+    : 'Close Topic & Next Lesson';
+
   return (
     <div
       className="fixed inset-0 z-50 bg-[#182230]/55 flex items-center justify-center px-4 pt-[calc(1rem+var(--safe-top))] pb-[calc(1rem+var(--safe-bottom))]"
@@ -206,9 +236,13 @@ export function TopicQuizModal({
       <div className="bg-white border border-[#182230]/15 rounded-3xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6 md:p-8 space-y-6">
         <div className="flex items-start justify-between gap-4">
           <div className="space-y-1">
-            <p className="text-xs font-medium text-[#1D4ED8]">Topic Mastery Check</p>
+            <p className="text-xs font-medium text-[#1D4ED8]">
+              {isModuleQuiz
+                ? `Module Mastery Check · ${lesson.title}`
+                : 'Topic Mastery Check'}
+            </p>
             <h2 id="quiz-dialog-title" className="text-xl font-bold text-[#182230]">
-              {lesson.title}
+              {quizTitle}
             </h2>
           </div>
           <button
@@ -241,7 +275,11 @@ export function TopicQuizModal({
                   <XCircle className="w-6 h-6 text-[#182230]" aria-hidden="true" />
                 )}
                 <h3 className="text-xl font-bold text-[#182230]">
-                  {gradeReport.passed ? 'Passed · Topic Completed' : 'Not Passed Yet'}
+                  {gradeReport.passed
+                    ? isModuleQuiz
+                      ? 'Passed · Module Completed'
+                      : 'Passed · Topic Completed'
+                    : 'Not Passed Yet'}
                 </h3>
               </div>
 
@@ -256,7 +294,11 @@ export function TopicQuizModal({
 
               {gradeReport.passed && (
                 <p className="text-xs font-medium text-[#182230]/75 pt-1 border-t border-[#182230]/10">
-                  Daily Focus Lock automatically unlocked for the rest of today. Blocked apps re-lock at midnight.
+                  {isModuleQuiz
+                    ? hasNextModule
+                      ? 'The next module is now unlocked, and your daily check-in streak updated.'
+                      : 'All modules complete! The lesson exercises and topic check are now unlocked.'
+                    : 'Daily Focus Lock automatically unlocked for the rest of today. Blocked apps re-lock at midnight.'}
                 </p>
               )}
             </div>
@@ -306,7 +348,7 @@ export function TopicQuizModal({
                 <span>Try New Randomized Set</span>
               </button>
 
-              {gradeReport.passed && hasNextLesson ? (
+              {gradeReport.passed && canMoveForward ? (
                 <button
                   type="button"
                   onClick={() =>
@@ -317,7 +359,7 @@ export function TopicQuizModal({
                   }
                   className="min-h-[44px] px-5 py-2.5 bg-[#1D4ED8] text-white text-sm font-semibold rounded-xl hover:bg-[#1D4ED8]/90 transition-colors inline-flex items-center gap-2 cursor-pointer"
                 >
-                  <span>Close Topic & Next Lesson</span>
+                  <span>{forwardLabel}</span>
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </button>
               ) : (
@@ -326,7 +368,7 @@ export function TopicQuizModal({
                   onClick={onClose}
                   className="min-h-[44px] px-5 py-2.5 bg-[#1D4ED8] text-white text-sm font-semibold rounded-xl hover:bg-[#1D4ED8]/90 transition-colors cursor-pointer"
                 >
-                  {gradeReport.passed ? 'Finish Topic' : 'Back to Lesson'}
+                  {gradeReport.passed ? (isModuleQuiz ? 'Back to Lesson' : 'Finish Topic') : 'Back to Reading'}
                 </button>
               )}
             </div>

@@ -50,6 +50,38 @@ export interface ExerciseSubmissionRecord {
   submittedAt: string;
 }
 
+export type ContentBlock =
+  | { type: 'heading'; level: 2 | 3 | 4; text: string }
+  | { type: 'paragraph'; text: string }
+  | { type: 'list'; ordered: boolean; items: string[] }
+  | { type: 'equation'; text: string }
+  | { type: 'table'; title?: string; headers: string[]; rows: string[][] }
+  | {
+      type: 'example';
+      label: string;
+      title: string;
+      problem: string;
+      solution: string;
+      checkYourLearning?: string;
+      answer?: string;
+    }
+  | {
+      type: 'callout';
+      title: string;
+      body: string[];
+    }
+  | { type: 'figure'; capture: CapturedAsset };
+
+export interface LessonModule {
+  id: string;
+  order: number;
+  title: string;
+  rawText: string;
+  estimatedMinutes: number;
+  blocks: ContentBlock[];
+  quizPool: QuizQuestion[];
+}
+
 export interface LessonData {
   id: string;
   order: number;
@@ -61,6 +93,8 @@ export interface LessonData {
   estimatedMinutes: number;
   learningObjectives: string[];
   chunks: LessonChunk[];
+  modules?: LessonModule[];
+  contentVersion?: number;
   quizPool: QuizQuestion[];
   exercises?: PracticeExercise[];
 }
@@ -109,6 +143,7 @@ export interface ActiveQuizQuestion {
 
 export interface SavedQuizAttempt {
   lessonId: string;
+  moduleId?: string;
   questions: ActiveQuizQuestion[];
   currentIndex: number;
   selectedAnswers: Record<number, number>;
@@ -118,7 +153,11 @@ export interface SavedQuizAttempt {
 export interface CourseProgress {
   courseId: string;
   completedLessonIds: string[];
+  completedModuleIds?: string[];
   quizResults: Record<string, LessonQuizResult>;
+  moduleQuizResults?: Record<string, LessonQuizResult>;
+  modulePositions?: Record<string, number>;
+  moduleQuizDrafts?: Record<string, SavedQuizAttempt>;
   exerciseSubmissions?: Record<string, Record<string, ExerciseSubmissionRecord>>;
   exercisePositions?: Record<string, number>;
   quizDrafts?: Record<string, SavedQuizAttempt>;

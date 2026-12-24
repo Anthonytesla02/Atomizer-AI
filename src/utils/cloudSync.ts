@@ -269,6 +269,45 @@ export function mergeCourseProgress(
     if (picked) quizDrafts[lessonId] = picked;
   }
 
+  const completedModuleIds = Array.from(
+    new Set([...(cloud.completedModuleIds || []), ...(local.completedModuleIds || [])])
+  ).slice(0, 1200);
+
+  const moduleQuizResults: Record<string, LessonQuizResult> = {};
+  for (const key of new Set([
+    ...Object.keys(cloud.moduleQuizResults || {}),
+    ...Object.keys(local.moduleQuizResults || {}),
+  ])) {
+    const picked = pickBetterQuizResult(
+      local.moduleQuizResults?.[key],
+      cloud.moduleQuizResults?.[key]
+    );
+    if (picked) moduleQuizResults[key] = picked;
+  }
+
+  const modulePositions: Record<string, number> = {};
+  for (const lessonId of new Set([
+    ...Object.keys(cloud.modulePositions || {}),
+    ...Object.keys(local.modulePositions || {}),
+  ])) {
+    const lPos = local.modulePositions?.[lessonId] ?? 0;
+    const cPos = cloud.modulePositions?.[lessonId] ?? 0;
+    modulePositions[lessonId] = Math.max(lPos, cPos);
+  }
+
+  const moduleQuizDrafts: Record<string, SavedQuizAttempt> = {};
+  for (const modId of new Set([
+    ...Object.keys(cloud.moduleQuizDrafts || {}),
+    ...Object.keys(local.moduleQuizDrafts || {}),
+  ])) {
+    if (moduleQuizResults[modId]?.passed) continue;
+    const picked = pickNewerDraft(
+      local.moduleQuizDrafts?.[modId],
+      cloud.moduleQuizDrafts?.[modId]
+    );
+    if (picked) moduleQuizDrafts[modId] = picked;
+  }
+
   const localTime = parseMs(local.updatedAt);
   const cloudTime = parseMs(cloud.updatedAt);
   const currentLessonId =
@@ -280,7 +319,11 @@ export function mergeCourseProgress(
   return {
     courseId: cloud.courseId || local.courseId,
     completedLessonIds,
+    completedModuleIds,
     quizResults,
+    moduleQuizResults,
+    modulePositions,
+    moduleQuizDrafts,
     exerciseSubmissions,
     exercisePositions,
     quizDrafts,

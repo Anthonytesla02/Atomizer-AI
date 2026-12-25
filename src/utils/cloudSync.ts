@@ -417,9 +417,29 @@ export function parseAndValidateBackupEnvelope(rawText: string): BackupParseResu
           completedLessonIds: (v as CourseProgress).completedLessonIds
             .filter((id): id is string => typeof id === 'string')
             .slice(0, 400),
+          completedModuleIds: Array.isArray((v as CourseProgress).completedModuleIds)
+            ? ((v as CourseProgress).completedModuleIds as unknown[])
+                .filter((id): id is string => typeof id === 'string')
+                .slice(0, 1200)
+            : [],
           quizResults:
             (v as CourseProgress).quizResults && typeof (v as CourseProgress).quizResults === 'object'
               ? (v as CourseProgress).quizResults
+              : {},
+          moduleQuizResults:
+            (v as CourseProgress).moduleQuizResults &&
+            typeof (v as CourseProgress).moduleQuizResults === 'object'
+              ? (v as CourseProgress).moduleQuizResults
+              : {},
+          modulePositions:
+            (v as CourseProgress).modulePositions &&
+            typeof (v as CourseProgress).modulePositions === 'object'
+              ? (v as CourseProgress).modulePositions
+              : {},
+          moduleQuizDrafts:
+            (v as CourseProgress).moduleQuizDrafts &&
+            typeof (v as CourseProgress).moduleQuizDrafts === 'object'
+              ? (v as CourseProgress).moduleQuizDrafts
               : {},
           exerciseSubmissions:
             (v as CourseProgress).exerciseSubmissions &&

@@ -210,6 +210,44 @@ test('selectDailyStudyTarget chooses next unfinished lesson across ANY course, n
     mergeStoredFocusLockState({ strictModeEnabled: false }).enforcementMode,
     'mask_over_app'
   );
+
+  // User on Chapter 2, Lesson 2 must resume right there, never Chapter 1, Lesson 1
+  const ch2Lessons = {
+    chem: [
+      { id: 'c1-1', title: '1.0 Ch1 L1' },
+      { id: 'c1-2', title: '1.1 Ch1 L2' },
+      { id: 'c2-1', title: '2.0 Ch2 L1' },
+      { id: 'c2-2', title: '2.1 Ch2 L2' },
+    ],
+  };
+  const ch2Target = selectDailyStudyTarget({
+    courses: [{ id: 'chem', title: 'Chemistry 2e' }],
+    lessonsByCourse: ch2Lessons,
+    progressMap: {
+      chem: {
+        completedLessonIds: ['c1-1', 'c1-2', 'c2-1'],
+        currentLessonId: 'c2-2',
+        updatedAt: '2026-12-25T09:00:00Z',
+      },
+    },
+    activeCourseId: 'chem',
+    preferredLessonId: 'c2-2',
+  });
+  assert.equal(ch2Target?.lessonId, 'c2-2');
+  assert.equal(ch2Target?.lessonTitle, '2.1 Ch2 L2');
+  assert.equal(ch2Target?.lessonIndex, 3);
+
+  // While active course's lessons are not yet loaded, do NOT silently fall back to Chemistry 1.0
+  const pendingLoad = selectDailyStudyTarget({
+    courses,
+    lessonsByCourse: { chem: lessonsByCourse.chem }, // phys not loaded yet
+    progressMap: {
+      chem: { completedLessonIds: [], currentLessonId: 'c1', updatedAt: '2026-12-20T09:00:00Z' },
+      phys: { completedLessonIds: ['p1'], currentLessonId: 'p2', updatedAt: '2026-12-25T09:00:00Z' },
+    },
+    activeCourseId: 'phys',
+  });
+  assert.equal(pendingLoad, null);
 });
 
 test('matchAdultContentTarget catches explicit domains, TLDs, and searches without breaking study queries', async () => {

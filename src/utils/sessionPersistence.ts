@@ -115,6 +115,9 @@ export function sanitizeSavedQuizAttempt(raw: unknown): SavedQuizAttempt | null 
 
   return {
     lessonId: candidate.lessonId,
+    ...(typeof candidate.moduleId === 'string' && candidate.moduleId
+      ? { moduleId: candidate.moduleId }
+      : {}),
     questions: validQuestions,
     currentIndex,
     selectedAnswers,

@@ -298,23 +298,41 @@ export function pickNextBounceMessage(params: {
  */
 export function selectDailyStudyTarget(args: {
   courses: Array<{ id: string; title: string }>;
-  lessonsByCourse: Record<string, Array<{ id: string; title: string }>>;
+  lessonsByCourse: Record<string, Array<{ id: string; title: string }> | undefined>;
   progressMap: Record<
     string,
     { completedLessonIds: string[]; currentLessonId?: string; updatedAt?: string } | undefined
   >;
   activeCourseId?: string;
+  preferredLessonId?: string;
 }): DailyStudyTarget | null {
-  const { courses, lessonsByCourse, progressMap, activeCourseId } = args;
+  const { courses, lessonsByCourse, progressMap, activeCourseId, preferredLessonId } = args;
   if (!courses || courses.length === 0) return null;
 
-  const findTargetInCourse = (course: { id: string; title: string }): DailyStudyTarget | null => {
+  const findTargetInCourse = (
+    course: { id: string; title: string },
+    explicitLessonId?: string
+  ): DailyStudyTarget | null => {
     const lessons = lessonsByCourse[course.id] || [];
     if (lessons.length === 0) return null;
     const prog = progressMap[course.id];
     const completed = new Set(prog?.completedLessonIds || []);
 
-    // If currentLessonId points to an uncompleted lesson, resume right there
+    // 1. If an explicit uncompleted lesson is open/saved in this course, resume right there
+    if (explicitLessonId && !completed.has(explicitLessonId)) {
+      const idx = lessons.findIndex((l) => l.id === explicitLessonId);
+      if (idx >= 0) {
+        return {
+          courseId: course.id,
+          courseTitle: course.title,
+          lessonId: lessons[idx].id,
+          lessonTitle: lessons[idx].title,
+          lessonIndex: idx,
+        };
+      }
+    }
+
+    // 2. If currentLessonId points to an uncompleted lesson, resume right there
     if (prog?.currentLessonId && !completed.has(prog.currentLessonId)) {
       const idx = lessons.findIndex((l) => l.id === prog.currentLessonId);
       if (idx >= 0) {
@@ -346,7 +364,11 @@ export function selectDailyStudyTarget(args: {
   if (activeCourseId) {
     const active = courses.find((c) => c.id === activeCourseId);
     if (active) {
-      const hit = findTargetInCourse(active);
+      // Do not falsely bounce the user to Chemistry 1.0 while their active course's lessons are still loading
+      if (!Object.prototype.hasOwnProperty.call(lessonsByCourse, active.id) || lessonsByCourse[active.id] === undefined) {
+        return null;
+      }
+      const hit = findTargetInCourse(active, preferredLessonId);
       if (hit) return hit;
     }
   }
@@ -363,7 +385,7 @@ export function selectDailyStudyTarget(args: {
     if (hit) return hit;
   }
 
-  // 3. If every course is completed, fall back to the active (or first) course's first lesson
+  // 3. If every loaded course is completed, fall back to the active (or first) course's last/first lesson
   const fallbackCourse =
     (activeCourseId && courses.find((c) => c.id === activeCourseId)) || courses[0];
   const fallbackLessons = lessonsByCourse[fallbackCourse.id] || [];
@@ -377,13 +399,7 @@ export function selectDailyStudyTarget(args: {
     };
   }
 
-  return {
-    courseId: fallbackCourse.id,
-    courseTitle: fallbackCourse.title,
-    lessonId: '',
-    lessonTitle: fallbackCourse.title,
-    lessonIndex: 0,
-  };
+  return null;
 }
 
 export function matchAdultContentTarget(rawUrlOrText: string): string | null {

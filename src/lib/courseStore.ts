@@ -353,6 +353,13 @@ export async function fetchUserProgressMap(uid: string): Promise<Record<string, 
     for (const d of snap.docs) {
       const data = d.data() as Record<string, unknown>;
       const courseId = String(data.courseId || d.id);
+      const rawUpdatedAt = data.updatedAt as { toDate?: () => Date } | string | undefined;
+      const updatedAt =
+        typeof (rawUpdatedAt as { toDate?: () => Date })?.toDate === 'function'
+          ? (rawUpdatedAt as { toDate: () => Date }).toDate().toISOString()
+          : typeof rawUpdatedAt === 'string'
+            ? rawUpdatedAt
+            : '';
       map[courseId] = {
         courseId,
         completedLessonIds: (data.completedLessonIds as string[]) || [],
@@ -368,7 +375,7 @@ export async function fetchUserProgressMap(uid: string): Promise<Record<string, 
         quizDrafts:
           (data.quizDrafts as CourseProgress['quizDrafts']) || {},
         currentLessonId: String(data.currentLessonId || ''),
-        updatedAt: new Date().toISOString(),
+        updatedAt,
       };
     }
     return map;

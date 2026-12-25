@@ -128,6 +128,14 @@ describe('sessionPersistence', () => {
     assert.ok(sanitized);
     assert.equal(sanitized.currentIndex, 2);
     assert.deepEqual(sanitized.selectedAnswers, { 0: 0 });
+
+    const modSanitized = sanitizeSavedQuizAttempt({
+      ...sampleAttempt,
+      lessonId: 'mod-1',
+      moduleId: 'mod-1',
+    });
+    assert.ok(modSanitized);
+    assert.equal(modSanitized.moduleId, 'mod-1');
   });
 
   it('picks the newer quiz attempt when reconciling local and cloud state', () => {

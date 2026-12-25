@@ -48,13 +48,31 @@ public final class FocusOverlayManager {
         MAIN_HANDLER.post(() -> {
             hideMaskInternal();
 
+            boolean isAdult = "adult".equalsIgnoreCase(source);
+            boolean fromBrowser = "browser".equalsIgnoreCase(source);
+            String safeApp = (appLabel != null && !appLabel.trim().isEmpty())
+                    ? appLabel.trim()
+                    : (isAdult ? "Adult content" : "This app");
+            String safeCourseId = (courseId != null && !courseId.trim().isEmpty())
+                    ? courseId.trim()
+                    : FocusLockPrefs.getNextCourseId(serviceOrAppContext);
+            String safeCourse = (courseTitle != null && !courseTitle.trim().isEmpty())
+                    ? courseTitle.trim()
+                    : FocusLockPrefs.getNextCourseTitle(serviceOrAppContext);
+            String safeLessonId = (lessonId != null && !lessonId.trim().isEmpty())
+                    ? lessonId.trim()
+                    : FocusLockPrefs.getNextLessonId(serviceOrAppContext);
+            String safeLesson = (lessonTitle != null && !lessonTitle.trim().isEmpty())
+                    ? lessonTitle.trim()
+                    : FocusLockPrefs.getNextLessonTitle(serviceOrAppContext);
+
             int windowType;
             if (fromAccessibilityService && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
                 windowType = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY;
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 if (!Settings.canDrawOverlays(serviceOrAppContext)) {
                     fallbackLaunchBounceActivity(
-                            serviceOrAppContext, appLabel, source, courseId, courseTitle, lessonId, lessonTitle
+                            serviceOrAppContext, safeApp, source, safeCourseId, safeCourse, safeLessonId, safeLesson
                     );
                     return;
                 }
@@ -68,7 +86,7 @@ public final class FocusOverlayManager {
                 WindowManager wm = (WindowManager) serviceOrAppContext.getSystemService(Context.WINDOW_SERVICE);
                 if (wm == null) {
                     fallbackLaunchBounceActivity(
-                            serviceOrAppContext, appLabel, source, courseId, courseTitle, lessonId, lessonTitle
+                            serviceOrAppContext, safeApp, source, safeCourseId, safeCourse, safeLessonId, safeLesson
                     );
                     return;
                 }
@@ -76,17 +94,6 @@ public final class FocusOverlayManager {
                 LayoutInflater inflater = LayoutInflater.from(serviceOrAppContext);
                 View root = inflater.inflate(R.layout.overlay_bounce_mask, null);
 
-                boolean isAdult = "adult".equalsIgnoreCase(source);
-                boolean fromBrowser = "browser".equalsIgnoreCase(source);
-                String safeApp = (appLabel != null && !appLabel.trim().isEmpty())
-                        ? appLabel.trim()
-                        : (isAdult ? "Adult content" : "This app");
-                String safeCourse = (courseTitle != null && !courseTitle.trim().isEmpty())
-                        ? courseTitle.trim()
-                        : "Today's Lesson";
-                String safeLesson = (lessonTitle != null && !lessonTitle.trim().isEmpty())
-                        ? lessonTitle.trim()
-                        : FocusLockPrefs.getNextLessonTitle(serviceOrAppContext);
                 String motivationLine = FocusLockPrefs.nextBounceMessage(serviceOrAppContext, safeApp, source);
 
                 TextView kickerView = root.findViewById(R.id.overlay_kicker);
@@ -121,7 +128,7 @@ public final class FocusOverlayManager {
                 );
 
                 studyBtn.setOnClickListener(v -> {
-                    FocusLockPrefs.markPendingStudyLaunch(serviceOrAppContext, courseId, lessonId);
+                    FocusLockPrefs.markPendingStudyLaunch(serviceOrAppContext, safeCourseId, safeLessonId);
                     hideMaskInternal();
 
                     if (closeAppOnStudyTap && serviceOrAppContext instanceof AccessibilityService) {
@@ -144,8 +151,8 @@ public final class FocusOverlayManager {
                                         | Intent.FLAG_ACTIVITY_SINGLE_TOP
                         );
                         launch.putExtra(BounceActivity.EXTRA_OPEN_STUDY, true);
-                        launch.putExtra(BounceActivity.EXTRA_COURSE_ID, courseId != null ? courseId : "");
-                        launch.putExtra(BounceActivity.EXTRA_LESSON_ID, lessonId != null ? lessonId : "");
+                        launch.putExtra(BounceActivity.EXTRA_COURSE_ID, safeCourseId != null ? safeCourseId : "");
+                        launch.putExtra(BounceActivity.EXTRA_LESSON_ID, safeLessonId != null ? safeLessonId : "");
                         try {
                             serviceOrAppContext.startActivity(launch);
                         } catch (Exception ignored) {}

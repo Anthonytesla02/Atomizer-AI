@@ -314,7 +314,7 @@ public final class FocusLockPrefs {
                 ? MODE_MASK_OVER_APP
                 : MODE_CLOSE_AND_MASK;
 
-        prefs(context).edit()
+        SharedPreferences.Editor editor = prefs(context).edit()
                 .putBoolean(KEY_ENABLED, enabled)
                 .putBoolean(KEY_BROWSER_GUARD, browserGuardEnabled)
                 .putBoolean(KEY_STRICT_MODE, strictModeEnabled)
@@ -322,16 +322,26 @@ public final class FocusLockPrefs {
                 .putBoolean(KEY_ADULT_BLOCKER, adultBlockerEnabled)
                 .putString(KEY_UNLOCKED_DATE, unlockedDateKey != null ? unlockedDateKey : "")
                 .putInt(KEY_LAST_SCORE, lastPassedScorePct)
-                .putString(KEY_NEXT_COURSE_ID, nextCourseId != null ? nextCourseId : "")
-                .putString(KEY_NEXT_COURSE_TITLE, nextCourseTitle != null ? nextCourseTitle : "Today's Lesson")
-                .putString(KEY_NEXT_LESSON_ID, nextLessonId != null ? nextLessonId : "")
-                .putString(KEY_NEXT_LESSON, nextLessonTitle != null ? nextLessonTitle : "your current lesson")
                 .putString(KEY_BLOCKED_PACKAGES, pkgArr.toString())
                 .putString(KEY_BLOCKED_DOMAINS, domArr.toString())
                 .putString(KEY_ADULT_DOMAINS, adultDomArr.toString())
                 .putString(KEY_PKG_LABELS, pkgLabelObj.toString())
-                .putString(KEY_DOMAIN_LABELS, domLabelObj.toString())
-                .apply();
+                .putString(KEY_DOMAIN_LABELS, domLabelObj.toString());
+
+        if (nextCourseId != null && !nextCourseId.trim().isEmpty()) {
+            editor.putString(KEY_NEXT_COURSE_ID, nextCourseId.trim());
+            if (nextCourseTitle != null && !nextCourseTitle.trim().isEmpty()) {
+                editor.putString(KEY_NEXT_COURSE_TITLE, nextCourseTitle.trim());
+            }
+        }
+        if (nextLessonId != null && !nextLessonId.trim().isEmpty()) {
+            editor.putString(KEY_NEXT_LESSON_ID, nextLessonId.trim());
+            if (nextLessonTitle != null && !nextLessonTitle.trim().isEmpty()) {
+                editor.putString(KEY_NEXT_LESSON, nextLessonTitle.trim());
+            }
+        }
+
+        editor.apply();
     }
 
     public static Set<String> getBlockedPackages(Context context) {

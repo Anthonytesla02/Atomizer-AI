@@ -167,8 +167,12 @@ export function FloatingTutorAvatar({
       // ignore release errors
     }
     if (state.moved) {
+      const dx = e.clientX - state.startX;
+      const dy = e.clientY - state.startY;
+      const finalPos = clampPosition({ x: state.originX + dx, y: state.originY + dy });
+      setPos(finalPos);
       try {
-        localStorage.setItem(POS_STORAGE_KEY, JSON.stringify(pos));
+        localStorage.setItem(POS_STORAGE_KEY, JSON.stringify(finalPos));
       } catch {
         // ignore storage errors
       }
@@ -239,13 +243,18 @@ export function FloatingTutorAvatar({
     }
   };
 
-  // Compute safe desktop pop-up anchoring next to avatar
+  // Compute safe desktop pop-up anchoring next to avatar without clipping off-screen
   const isRightSide = typeof window !== 'undefined' ? pos.x > window.innerWidth / 2 : true;
+  const isTopHalf = typeof window !== 'undefined' ? pos.y < window.innerHeight / 2 : false;
   const popupDesktopStyle =
     typeof window !== 'undefined' && window.innerWidth >= 640
       ? {
-          left: isRightSide ? Math.max(16, pos.x - 360) : Math.min(window.innerWidth - 396, pos.x),
-          bottom: Math.max(16, window.innerHeight - pos.y + 12),
+          left: isRightSide
+            ? Math.max(16, pos.x - 360)
+            : Math.min(window.innerWidth - 396, pos.x),
+          ...(isTopHalf
+            ? { top: Math.min(window.innerHeight - 240, pos.y + AVATAR_SIZE + 12) }
+            : { bottom: Math.max(16, window.innerHeight - pos.y + 12) }),
         }
       : undefined;
 

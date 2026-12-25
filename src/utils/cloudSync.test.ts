@@ -126,7 +126,36 @@ test('backup export and import round-trip validates safely and rejects invalid J
     focusLockState: createDefaultFocusLockState(),
     lastSession: null,
     dismissedDefaultCourseIds: ['old-course'],
-    progressMap: {},
+    progressMap: {
+      'openstax-chemistry-2e': {
+        courseId: 'openstax-chemistry-2e',
+        completedLessonIds: ['l1'],
+        completedModuleIds: ['l1-m1'],
+        quizResults: {},
+        moduleQuizResults: {
+          'l1-m1': {
+            score: 5,
+            total: 5,
+            percentage: 100,
+            passed: true,
+            completedAt: '2026-12-22T10:00:00Z',
+          },
+        },
+        modulePositions: { l2: 2 },
+        moduleQuizDrafts: {
+          'l2-m3': {
+            lessonId: 'l2-m3',
+            moduleId: 'l2-m3',
+            questions: [],
+            currentIndex: 1,
+            selectedAnswers: { 0: 0 },
+            updatedAt: '2026-12-22T11:00:00Z',
+          },
+        },
+        currentLessonId: 'l2',
+        updatedAt: '2026-12-22T11:00:00Z',
+      },
+    },
     customCourses: [],
   });
   const json = JSON.stringify(envelope);
@@ -135,6 +164,11 @@ test('backup export and import round-trip validates safely and rejects invalid J
   if (parsed.ok) {
     assert.deepEqual(parsed.envelope.data.dismissedDefaultCourseIds, ['old-course']);
     assert.equal(parsed.envelope.accountEmail, 'student@example.com');
+    const prog = parsed.envelope.data.progressMap['openstax-chemistry-2e'];
+    assert.deepEqual(prog.completedModuleIds, ['l1-m1']);
+    assert.equal(prog.moduleQuizResults?.['l1-m1']?.percentage, 100);
+    assert.equal(prog.modulePositions?.l2, 2);
+    assert.equal(prog.moduleQuizDrafts?.['l2-m3']?.moduleId, 'l2-m3');
   }
 
   const bad1 = parseAndValidateBackupEnvelope('{not json');

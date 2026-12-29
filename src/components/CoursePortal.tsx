@@ -1,6 +1,7 @@
 import { Capacitor } from '@capacitor/core';
 import { AlertCircle, ArrowLeft, FileText, Globe, Upload } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
+import { resolveApiBaseUrl } from '../lib/apiBase';
 import type { FullCourseBundle } from '../types/course';
 import { buildLocalTextCourseBundle, validateOpenStaxUrl } from '../utils/studyLogic';
 import { ProcessingSkeleton } from './SkeletonLoader';
@@ -13,7 +14,7 @@ interface CoursePortalProps {
   onBack: () => void;
 }
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+const API_BASE = resolveApiBaseUrl();
 
 export function CoursePortal({
   ownerId,

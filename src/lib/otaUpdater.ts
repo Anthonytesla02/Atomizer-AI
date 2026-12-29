@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
+import { buildApiUrl, resolveApiBaseUrl } from './apiBase';
 import { APP_BUILD_ID, APP_VERSION, NATIVE_RUNTIME_VERSION } from './appVersion';
 import {
   evaluateOtaUpdate,
@@ -41,8 +42,7 @@ export function isNativeAndroidOtaAvailable(): boolean {
 export function resolveOtaManifestUrl(): string {
   const explicit = (import.meta.env.VITE_OTA_MANIFEST_URL || '').trim();
   if (explicit) return explicit;
-  const apiBase = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
-  return `${apiBase}/api/ota/manifest`;
+  return buildApiUrl('/api/ota/manifest');
 }
 
 export interface ActiveBundleSummary {
@@ -160,7 +160,7 @@ export async function applyOtaUpdate(
 
   try {
     const resolvedUrl = manifest.bundleUrl.startsWith('/api/ota/bundles/')
-      ? `${(import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '')}${manifest.bundleUrl}`
+      ? `${resolveApiBaseUrl()}${manifest.bundleUrl}`
       : manifest.bundleUrl;
 
     await OtaUpdaterNative.downloadAndApplyBundle({

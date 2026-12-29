@@ -2418,6 +2418,11 @@ function StudyApp() {
           lesson={quizLesson}
           savedAttempt={activeProgress.quizDrafts?.[quizLesson.id] ?? null}
           hasNextLesson={activeLessonIndex + 1 < activeLessons.length}
+          isLastInCourse={activeLessonIndex === activeLessons.length - 1}
+          isLastInChapter={(() => {
+            const next = activeLessons[activeLessonIndex + 1];
+            return !next || next.chapterTitle !== quizLesson.chapterTitle;
+          })()}
           onSaveAttempt={handleSaveQuizDraft}
           onClearAttempt={handleClearQuizDraft}
           onRecordAttempt={handleRecordQuizAttempt}

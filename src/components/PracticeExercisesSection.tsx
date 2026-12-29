@@ -9,6 +9,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { buildApiUrl } from '../lib/apiBase';
 import type {
   ExerciseSubmissionRecord,
   LessonData,
@@ -27,6 +28,7 @@ import {
   gradeExerciseAnswerLocally,
   QUIZ_PASS_THRESHOLD,
 } from '../utils/studyLogic';
+import { CompletionAnimation, CompletionModalOverlay } from './CompletionAnimation';
 
 interface PracticeExercisesSectionProps {
   scopeId: string;
@@ -78,6 +80,13 @@ export function PracticeExercisesSection({
   const [grading, setGrading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showList, setShowList] = useState(false);
+  const [celebration, setCelebration] = useState<{
+    variant: 'workbook-conceptual' | 'workbook-problems';
+    title: string;
+    subtitle: string;
+    percentage: number;
+    scoreLabel: string;
+  } | null>(null);
   const userNavigatedLessonRef = useRef<string | null>(null);
 
   // Restore exact saved question position whenever switching lessons or scope/course
@@ -166,8 +175,7 @@ export function PracticeExercisesSection({
     let graded: { isCorrect: boolean; scorePct: number; feedback: string };
 
     try {
-      const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
-      const res = await fetch(`${apiBase}/api/exercises/grade`, {
+      const res = await fetch(buildApiUrl('/api/exercises/grade'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -208,6 +216,23 @@ export function PracticeExercisesSection({
       submittedAt: new Date().toISOString(),
     };
 
+    // Detect distinct workbook milestones right as the final question of each group is graded
+    const nextSubs: Record<string, ExerciseSubmissionRecord> = {
+      ...submissions,
+      [current.id]: record,
+    };
+    const nextSummary = computeExerciseProgress(exercises, nextSubs, QUIZ_PASS_THRESHOLD);
+    const conceptualExercises = exercises.filter((e) => e.kind === 'conceptual');
+    const problemExercises = exercises.filter((e) => e.kind !== 'conceptual');
+    const prevConceptualDone =
+      conceptualExercises.length > 0 &&
+      conceptualExercises.every((e) => Boolean(submissions[e.id]));
+    const nextConceptualDone =
+      conceptualExercises.length > 0 &&
+      conceptualExercises.every((e) => Boolean(nextSubs[e.id]));
+    const prevAllPassed = summary.allGraded && summary.passed;
+    const nextAllPassed = nextSummary.allGraded && nextSummary.passed;
+
     clearSavedExerciseDraft(scopeId, courseId, lesson.id, current.id);
     onSaveSubmission(lesson.id, record);
     saveSavedExercisePosition(scopeId, courseId, lesson.id, activeIdx);
@@ -215,6 +240,31 @@ export function PracticeExercisesSection({
     setIsEditingExisting(false);
     setGrading(false);
     onUnlockIfComplete();
+
+    if (!prevAllPassed && nextAllPassed) {
+      const isConceptualOnly = problemExercises.length === 0 && conceptualExercises.length > 0;
+      setCelebration({
+        variant: isConceptualOnly ? 'workbook-conceptual' : 'workbook-problems',
+        title: isConceptualOnly
+          ? 'Conceptual Questions Mastered!'
+          : 'Problems & Exercises Mastered!',
+        subtitle: `All ${nextSummary.total} OpenStax questions passed. You can now take the Topic Mastery Check below to unlock the next lesson.`,
+        percentage: nextSummary.avgScorePct,
+        scoreLabel: `${nextSummary.total} of ${nextSummary.total} graded`,
+      });
+    } else if (!prevConceptualDone && nextConceptualDone && problemExercises.length > 0) {
+      const cAvg = Math.round(
+        conceptualExercises.reduce((sum, e) => sum + (nextSubs[e.id]?.scorePct || 0), 0) /
+          conceptualExercises.length
+      );
+      setCelebration({
+        variant: 'workbook-conceptual',
+        title: 'All Conceptual Questions Complete!',
+        subtitle: `Nice work! Move on to the ${problemExercises.length} Problems & Exercises to finish this workbook.`,
+        percentage: cAvg,
+        scoreLabel: `${conceptualExercises.length} conceptual graded`,
+      });
+    }
   }
 
   function handleNext() {
@@ -509,17 +559,40 @@ export function PracticeExercisesSection({
 
       {/* Status Footer when all questions have been graded */}
       {summary.allGraded && (
-        <div
-          className={`p-4 rounded-xl border text-xs leading-relaxed ${
-            summary.passed
-              ? 'bg-[#1D4ED8]/[0.06] border-[#1D4ED8]/25 text-[#182230]'
-              : 'bg-[#182230]/[0.04] border-[#182230]/15 text-[#182230]'
-          }`}
-        >
-          {summary.passed
-            ? `All ${summary.total} OpenStax questions graded with ${summary.avgScorePct}% average. You can now take the Topic Mastery Check below to finalize and unlock the next lesson.`
-            : `All ${summary.total} questions are graded, with an average of ${summary.avgScorePct}%. Use "Revise & Re-grade" on lower-scoring questions to reach at least ${QUIZ_PASS_THRESHOLD}% before unlocking the next lesson.`}
-        </div>
+        summary.passed ? (
+          <CompletionAnimation
+            variant={
+              problemCount === 0 && conceptualCount > 0
+                ? 'workbook-conceptual'
+                : 'workbook-problems'
+            }
+            title={
+              problemCount === 0 && conceptualCount > 0
+                ? 'Conceptual Questions Mastered'
+                : 'Workbook Passed'
+            }
+            percentage={summary.avgScorePct}
+            scoreLabel={`${summary.total} of ${summary.total} OpenStax questions graded`}
+            subtitle="You can now take the Topic Mastery Check below to finalize and unlock the next lesson."
+            runKey={`${lesson.id}-${summary.avgScorePct}`}
+          />
+        ) : (
+          <div className="p-4 rounded-xl border text-xs leading-relaxed bg-[#182230]/[0.04] border-[#182230]/15 text-[#182230]">
+            {`All ${summary.total} questions are graded, with an average of ${summary.avgScorePct}%. Use "Revise & Re-grade" on lower-scoring questions to reach at least ${QUIZ_PASS_THRESHOLD}% before unlocking the next lesson.`}
+          </div>
+        )
+      )}
+
+      {/* Celebratory Modal Overlay on milestone completion */}
+      {celebration && (
+        <CompletionModalOverlay
+          variant={celebration.variant}
+          title={celebration.title}
+          subtitle={celebration.subtitle}
+          percentage={celebration.percentage}
+          scoreLabel={celebration.scoreLabel}
+          onClose={() => setCelebration(null)}
+        />
       )}
     </section>
   );

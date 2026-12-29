@@ -18,6 +18,33 @@ const PORT = 3000;
 const app = express();
 app.use(express.json({ limit: '4mb' }));
 
+const ALLOWED_CORS_ORIGINS = new Set(
+  [
+    'https://localhost',
+    'http://localhost',
+    'capacitor://localhost',
+    'ionic://localhost',
+    (process.env.APP_URL || '').trim().replace(/\/+$/, ''),
+  ].filter(Boolean)
+);
+
+app.use('/api', (req, res, next) => {
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
+  const isLocalDevOrigin = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+  if (origin && (ALLOWED_CORS_ORIGINS.has(origin) || isLocalDevOrigin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept');
+    res.setHeader('Access-Control-Max-Age', '86400');
+  }
+  if (req.method === 'OPTIONS') {
+    res.status(204).end();
+    return;
+  }
+  next();
+});
+
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 15 * 1024 * 1024 },

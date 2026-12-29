@@ -1,5 +1,6 @@
-import { Bot, GripHorizontal, Send, Trash2, X } from 'lucide-react';
+import { Bot, GripHorizontal, RotateCcw, Send, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { buildApiUrl } from '../lib/apiBase';
 import type { CourseRecord, LessonData } from '../types/course';
 
 interface ChatMessage {
@@ -59,6 +60,56 @@ function loadSavedPosition(): AvatarPos {
   return getDefaultPosition();
 }
 
+function renderInlineBold(line: string, keyPrefix: string) {
+  const parts = line.split(/(\*\*[^*]+\*\*)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return (
+        <strong key={`${keyPrefix}-b-${idx}`} className="font-semibold text-[#182230]">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    return part;
+  });
+}
+
+function renderSafeTutorText(text: string) {
+  const lines = text.split(/\r?\n/);
+  const blocks: Array<
+    | { type: 'p'; text: string }
+    | { type: 'ul'; items: string[] }
+  > = [];
+
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) continue;
+    const bulletMatch = line.match(/^(?:\*|-|•)\s+(.+)$/);
+    if (bulletMatch) {
+      const last = blocks[blocks.length - 1];
+      if (last && last.type === 'ul') {
+        last.items.push(bulletMatch[1]);
+      } else {
+        blocks.push({ type: 'ul', items: [bulletMatch[1]] });
+      }
+    } else {
+      blocks.push({ type: 'p', text: line });
+    }
+  }
+
+  return blocks.map((block, i) =>
+    block.type === 'ul' ? (
+      <ul key={`ul-${i}`} className="list-disc pl-4 space-y-1">
+        {block.items.map((item, j) => (
+          <li key={`li-${i}-${j}`}>{renderInlineBold(item, `${i}-${j}`)}</li>
+        ))}
+      </ul>
+    ) : (
+      <p key={`p-${i}`}>{renderInlineBold(block.text, `${i}`)}</p>
+    )
+  );
+}
+
 export function FloatingTutorAvatar({
   course,
   lessons,
@@ -73,6 +124,7 @@ export function FloatingTutorAvatar({
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [failedQuestion, setFailedQuestion] = useState<string | null>(null);
 
   const dragRef = useRef<{
     pointerId: number;
@@ -182,36 +234,53 @@ export function FloatingTutorAvatar({
     }
   };
 
-  const contextText =
-    scopeMode === 'module' && targetModule
+  const contextText = (
+    scopeMode === 'module' && targetModule?.rawText?.trim()
       ? targetModule.rawText
       : targetLesson.rawText ||
-        (targetLesson.modules?.map((m) => m.rawText).join('\n\n') || '');
+        (targetLesson.modules?.map((m) => m.rawText).join('\n\n') || '')
+  ).trim();
 
-  const sendQuestion = async (rawQuestion: string) => {
+  const sendQuestion = async (rawQuestion: string, options?: { isRetry?: boolean }) => {
     const q = rawQuestion.trim();
     if (!q || loading) return;
+    if (!contextText) {
+      setErrorMsg('No lesson text is loaded yet for this selection.');
+      return;
+    }
 
     setErrorMsg(null);
-    setInput('');
-    const userMsg: ChatMessage = {
-      id: `u-${Date.now()}`,
-      role: 'user',
-      text: q,
-    };
-    const priorHistory = messages.map((m) => ({ role: m.role, text: m.text }));
+    setFailedQuestion(null);
+    if (!options?.isRetry) {
+      setInput('');
+    }
+    const priorHistory = (
+      options?.isRetry && messages[messages.length - 1]?.role === 'user'
+        ? messages.slice(0, -1)
+        : messages
+    ).map((m) => ({ role: m.role, text: m.text }));
 
-    setMessagesByScope((prev) => ({
-      ...prev,
-      [activeScopeKey]: [...(prev[activeScopeKey] || []), userMsg],
-    }));
+    if (!options?.isRetry) {
+      const userMsg: ChatMessage = {
+        id: `u-${Date.now()}`,
+        role: 'user',
+        text: q,
+      };
+      setMessagesByScope((prev) => ({
+        ...prev,
+        [activeScopeKey]: [...(prev[activeScopeKey] || []), userMsg],
+      }));
+    }
     setLoading(true);
 
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 30_000);
+
     try {
-      const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
-      const res = await fetch(`${apiBase}/api/tutor/ask`, {
+      const res = await fetch(buildApiUrl('/api/tutor/ask'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           courseTitle: course.title,
           lessonTitle: targetLesson.title,
@@ -221,6 +290,12 @@ export function FloatingTutorAvatar({
           history: priorHistory,
         }),
       });
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        throw new Error(
+          'Could not reach the Lesson Tutor server. Check your internet connection and try again.'
+        );
+      }
       const data = (await res.json()) as { answer?: string; error?: string };
       if (!res.ok || !data.answer) {
         throw new Error(data.error || 'Could not get an answer from the tutor.');
@@ -235,10 +310,20 @@ export function FloatingTutorAvatar({
         [activeScopeKey]: [...(prev[activeScopeKey] || []), assistantMsg],
       }));
     } catch (err: unknown) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Unable to reach lesson tutor right now.'
-      );
+      setFailedQuestion(q);
+      if (err instanceof Error && err.name === 'AbortError') {
+        setErrorMsg('The tutor took too long to respond. Please tap Retry.');
+      } else if (err instanceof SyntaxError) {
+        setErrorMsg(
+          'Could not reach the Lesson Tutor server. Check your internet connection and try again.'
+        );
+      } else {
+        setErrorMsg(
+          err instanceof Error ? err.message : 'Unable to reach lesson tutor right now.'
+        );
+      }
     } finally {
+      window.clearTimeout(timeoutId);
       setLoading(false);
     }
   };
@@ -273,10 +358,10 @@ export function FloatingTutorAvatar({
           top: `${pos.y}px`,
           touchAction: 'none',
         }}
-        className={`fixed z-50 w-14 h-14 rounded-full flex items-center justify-center transition-colors shadow-lg cursor-grab active:cursor-grabbing ${
+        className={`fixed z-50 w-14 h-14 rounded-full items-center justify-center transition-colors shadow-lg cursor-grab active:cursor-grabbing ${
           open
-            ? 'bg-[#182230] text-white border-2 border-[#182230]'
-            : 'bg-[#1D4ED8] text-white border-2 border-white hover:bg-[#1E40AF]'
+            ? 'hidden sm:flex bg-[#182230] text-white border-2 border-[#182230]'
+            : 'flex bg-[#1D4ED8] text-white border-2 border-white hover:bg-[#1E40AF]'
         }`}
       >
         {open ? <X className="w-5 h-5" aria-hidden="true" /> : <Bot className="w-6 h-6" aria-hidden="true" />}
@@ -310,9 +395,11 @@ export function FloatingTutorAvatar({
                   <button
                     type="button"
                     aria-label="Clear chat for this lesson"
-                    onClick={() =>
-                      setMessagesByScope((prev) => ({ ...prev, [activeScopeKey]: [] }))
-                    }
+                    onClick={() => {
+                      setMessagesByScope((prev) => ({ ...prev, [activeScopeKey]: [] }));
+                      setErrorMsg(null);
+                      setFailedQuestion(null);
+                    }}
                     className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg text-[#182230]/55 hover:text-[#182230] hover:bg-[#182230]/6 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -395,13 +482,13 @@ export function FloatingTutorAvatar({
                   className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
                 >
                   <div
-                    className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap ${
+                    className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
                       msg.role === 'user'
-                        ? 'bg-[#1D4ED8] text-white'
-                        : 'bg-[#F7F8FA] border border-[#182230]/10 text-[#182230]'
+                        ? 'bg-[#1D4ED8] text-white whitespace-pre-wrap'
+                        : 'bg-[#F7F8FA] border border-[#182230]/10 text-[#182230] space-y-1.5'
                     }`}
                   >
-                    {msg.text}
+                    {msg.role === 'assistant' ? renderSafeTutorText(msg.text) : msg.text}
                   </div>
                 </div>
               ))
@@ -418,9 +505,20 @@ export function FloatingTutorAvatar({
             {errorMsg && (
               <div
                 role="alert"
-                className="rounded-xl px-3 py-2 text-xs bg-[#F7F8FA] border border-[#182230]/25 text-[#182230]"
+                className="rounded-xl px-3 py-2.5 text-xs bg-[#F7F8FA] border border-[#182230]/20 text-[#182230] flex items-start justify-between gap-3"
               >
-                {errorMsg}
+                <span className="leading-relaxed">{errorMsg}</span>
+                {failedQuestion && (
+                  <button
+                    type="button"
+                    onClick={() => void sendQuestion(failedQuestion, { isRetry: true })}
+                    disabled={loading}
+                    className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#1D4ED8] text-white font-semibold hover:bg-[#1D4ED8]/90 disabled:opacity-50 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                    <span>Retry</span>
+                  </button>
+                )}
               </div>
             )}
             <div ref={messagesEndRef} />

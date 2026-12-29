@@ -1,12 +1,12 @@
 {
   "version": "1.1.0",
-  "buildId": "b202612291433-2088",
-  "buildTime": "2026-12-29T14:33:33.059Z",
-  "releaseNotes": "Fixed progress/streak persistence and enabled Over-The-Air updates.",
+  "buildId": "b202612291453-ce66",
+  "buildTime": "2026-12-29T14:53:40.834Z",
+  "releaseNotes": "Fixed Lesson AI Tutor mobile routing, CORS, formatted replies, and close button layout; added distinct completion animations for each test type.",
   "minNativeVersion": 1,
-  "bundleUrl": "/api/ota/bundles/atomize-1.1.0-b202612291433-2088.zip",
-  "sha256": "611f7dd0f80c5822f7bf86e6191393054afa99aff6311dcaabd320d5b41516b1",
-  "sizeBytes": 59768264,
+  "bundleUrl": "/api/ota/bundles/atomize-1.1.0-b202612291453-ce66.zip",
+  "sha256": "10550d1d5c7037147463ffdaa5c288efaf38864b83caa534471aa5114c603939",
+  "sizeBytes": 60324959,
   "mandatory": false,
   "available": true
 }

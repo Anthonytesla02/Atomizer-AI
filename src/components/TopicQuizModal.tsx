@@ -1,12 +1,12 @@
 import {
   ArrowRight,
-  Award,
   CheckCircle2,
   RotateCcw,
   X,
   XCircle,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { buildApiUrl } from '../lib/apiBase';
 import type {
   ActiveQuizQuestion,
   LessonData,
@@ -27,6 +27,7 @@ import {
   QUIZ_PASS_THRESHOLD,
   shuffleQuizForAttempt,
 } from '../utils/studyLogic';
+import { CompletionAnimation, type CompletionVariant } from './CompletionAnimation';
 
 interface TopicQuizModalProps {
   scopeId: string;
@@ -37,6 +38,8 @@ interface TopicQuizModalProps {
   savedAttempt?: SavedQuizAttempt | null;
   hasNextLesson: boolean;
   hasNextModule?: boolean;
+  isLastInChapter?: boolean;
+  isLastInCourse?: boolean;
   onSaveAttempt?: (attempt: SavedQuizAttempt) => void;
   onClearAttempt?: (draftKey: string) => void;
   onPassAndContinue: (result: ReturnType<typeof formatQuizResultRecord>, moveNext: boolean) => void;
@@ -60,6 +63,8 @@ export function TopicQuizModal({
   savedAttempt,
   hasNextLesson,
   hasNextModule = false,
+  isLastInChapter = false,
+  isLastInCourse = false,
   onSaveAttempt,
   onClearAttempt,
   onPassAndContinue,
@@ -136,8 +141,7 @@ export function TopicQuizModal({
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => controller.abort(), 8000);
     try {
-      const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
-      const res = await fetch(`${apiBase}/api/quiz/generate`, {
+      const res = await fetch(buildApiUrl('/api/quiz/generate'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
@@ -267,41 +271,46 @@ export function TopicQuizModal({
           </div>
         ) : isFinished && gradeReport ? (
           <div className="space-y-6">
-            <div className="p-6 rounded-2xl bg-[#F7F8FA] border border-[#182230]/10 space-y-3">
-              <div className="flex items-center gap-2.5">
-                {gradeReport.passed ? (
-                  <Award className="w-6 h-6 text-[#1D4ED8]" aria-hidden="true" />
-                ) : (
-                  <XCircle className="w-6 h-6 text-[#182230]" aria-hidden="true" />
-                )}
-                <h3 className="text-xl font-bold text-[#182230]">
-                  {gradeReport.passed
-                    ? isModuleQuiz
-                      ? 'Passed · Module Completed'
-                      : 'Passed · Topic Completed'
-                    : 'Not Passed Yet'}
-                </h3>
-              </div>
+            {(() => {
+              const completionVariant: CompletionVariant = !gradeReport.passed
+                ? 'not-passed'
+                : isModuleQuiz
+                  ? 'module-quiz'
+                  : isLastInCourse || isLastInChapter
+                    ? 'chapter-complete'
+                    : 'topic-quiz';
+              const completionTitle = !gradeReport.passed
+                ? 'Not Passed Yet'
+                : isModuleQuiz
+                  ? 'Passed · Module Completed'
+                  : isLastInCourse
+                    ? 'Course Complete · Outstanding!'
+                    : isLastInChapter
+                      ? 'Chapter Mastered!'
+                      : 'Passed · Topic Completed';
+              const completionSubtitle = gradeReport.passed
+                ? isModuleQuiz
+                  ? hasNextModule
+                    ? 'The next module is now unlocked, and your daily check-in streak updated.'
+                    : 'All modules complete! The lesson exercises and topic check are now unlocked.'
+                  : isLastInCourse
+                    ? 'You finished the final topic of this course. Daily Focus Lock is unlocked for today.'
+                    : isLastInChapter
+                      ? 'Every topic in this chapter is mastered. Daily Focus Lock is unlocked for the rest of today.'
+                      : 'Daily Focus Lock automatically unlocked for the rest of today. Blocked apps re-lock at midnight.'
+                : 'Review the breakdown below and try a fresh randomized set whenever you are ready.';
 
-              <div className="flex items-baseline gap-4 font-mono tabular-nums">
-                <span className="text-3xl font-bold text-[#1D4ED8]">
-                  {gradeReport.percentage}%
-                </span>
-                <span className="text-sm text-[#182230]/75">
-                  {gradeReport.score} of {gradeReport.total} correct ({QUIZ_PASS_THRESHOLD}% required)
-                </span>
-              </div>
-
-              {gradeReport.passed && (
-                <p className="text-xs font-medium text-[#182230]/75 pt-1 border-t border-[#182230]/10">
-                  {isModuleQuiz
-                    ? hasNextModule
-                      ? 'The next module is now unlocked, and your daily check-in streak updated.'
-                      : 'All modules complete! The lesson exercises and topic check are now unlocked.'
-                    : 'Daily Focus Lock automatically unlocked for the rest of today. Blocked apps re-lock at midnight.'}
-                </p>
-              )}
-            </div>
+              return (
+                <CompletionAnimation
+                  variant={completionVariant}
+                  title={completionTitle}
+                  subtitle={completionSubtitle}
+                  percentage={gradeReport.percentage}
+                  scoreLabel={`${gradeReport.score} of ${gradeReport.total} correct (${QUIZ_PASS_THRESHOLD}% required)`}
+                  runKey={`${draftKey}-${gradeReport.score}-${gradeReport.total}`}
+                />
+              );
+            })()}
 
             <div className="space-y-3">
               <h4 className="text-xs font-semibold text-[#182230]/65">Question Breakdown</h4>

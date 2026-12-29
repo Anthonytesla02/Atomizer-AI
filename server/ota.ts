@@ -45,6 +45,20 @@ function readPublishedManifest(): OtaManifest | null {
   }
 }
 
+function bundleFileExists(bundleUrl: string): boolean {
+  if (!bundleUrl.startsWith('/api/ota/bundles/')) return true;
+  const filename = bundleUrl.slice('/api/ota/bundles/'.length).split('?')[0].trim();
+  if (!isSafeBundleFilename(filename)) return false;
+  const baseDir = path.resolve(OTA_BUNDLES_DIR);
+  const resolvedPath = path.resolve(baseDir, filename);
+  if (!resolvedPath.startsWith(baseDir + path.sep)) return false;
+  try {
+    return fs.existsSync(resolvedPath) && fs.statSync(resolvedPath).isFile();
+  } catch {
+    return false;
+  }
+}
+
 export function registerOtaRoutes(app: Express): void {
   fs.mkdirSync(OTA_BUNDLES_DIR, { recursive: true });
 
@@ -53,7 +67,7 @@ export function registerOtaRoutes(app: Express): void {
     res.setHeader('X-Content-Type-Options', 'nosniff');
 
     const manifest = readPublishedManifest();
-    if (!manifest) {
+    if (!manifest || (manifest.available && !bundleFileExists(manifest.bundleUrl))) {
       res.json({
         version: getPackageVersion(),
         buildId: 'dev-local',
@@ -110,12 +124,13 @@ export function registerOtaRoutes(app: Express): void {
 
   app.get('/api/ota/health', (_req, res) => {
     const manifest = readPublishedManifest();
+    const hasBundle = Boolean(manifest?.available && bundleFileExists(manifest.bundleUrl));
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       ok: true,
-      hasPublishedBundle: Boolean(manifest?.available),
-      version: manifest?.version || getPackageVersion(),
-      buildId: manifest?.buildId || 'dev-local',
+      hasPublishedBundle: hasBundle,
+      version: hasBundle ? manifest!.version : getPackageVersion(),
+      buildId: hasBundle ? manifest!.buildId : 'dev-local',
     });
   });
 }

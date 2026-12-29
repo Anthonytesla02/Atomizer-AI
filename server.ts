@@ -241,6 +241,10 @@ app.post('/api/tutor/ask', async (req, res) => {
 });
 
 async function startServer() {
+  app.all('/api/*', (_req, res) => {
+    res.status(404).json({ error: 'API route not found.' });
+  });
+
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {
     const vite = await createViteServer({

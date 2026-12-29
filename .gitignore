@@ -8,3 +8,5 @@ coverage/
 !.env.example
 ota/bundles/*.zip
 .playwright-cli/
+.aistudio/
+public/assets/aistudio/

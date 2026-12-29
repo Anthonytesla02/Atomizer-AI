@@ -265,3 +265,50 @@ test('computeExerciseProgress requires all questions graded and >= 70% average t
   assert.equal(empty.passed, true);
 });
 
+test('computeLearningMetrics credits passed module quizzes for streaks and metrics even before full lesson quiz completion', () => {
+  const now = new Date('2026-12-29T12:00:00Z');
+  const courses: CourseRecord[] = [
+    {
+      id: 'chem-1',
+      ownerId: 'u1',
+      title: 'Chemistry 2e',
+      subtitle: 'All chapters',
+      sourceType: 'openstax',
+      coverImage: '/cover.jpg',
+      status: 'ready',
+      totalPages: 135,
+      processedPages: 135,
+      chapters: [],
+      createdAt: '2026-12-01T10:00:00Z',
+    },
+  ];
+  const metrics = computeLearningMetrics({
+    courses,
+    lessonsByCourse: {},
+    progressMap: {
+      'chem-1': {
+        courseId: 'chem-1',
+        completedLessonIds: [],
+        completedModuleIds: ['l1-m1', 'l1-m2'],
+        quizResults: {},
+        moduleQuizResults: {
+          'l1-m1': { score: 5, total: 5, percentage: 100, passed: true, completedAt: '2026-12-28T14:00:00Z' },
+          'l1-m2': { score: 4, total: 5, percentage: 80, passed: true, completedAt: '2026-12-28T15:00:00Z' },
+        },
+        currentLessonId: 'l1',
+        updatedAt: '2026-12-28T15:00:00Z',
+      },
+    },
+    attemptHistory: [],
+    now,
+  });
+
+  assert.equal(metrics.modulesPassed, 2);
+  assert.equal(metrics.totalQuizAttempts, 2);
+  assert.equal(metrics.passedAttempts, 2);
+  assert.equal(metrics.averageScorePct, 90);
+  assert.equal(metrics.currentStreakDays, 1);
+  assert.ok(metrics.estimatedStudyMinutes > 0);
+});
+
+

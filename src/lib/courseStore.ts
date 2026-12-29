@@ -25,6 +25,7 @@ import {
   sanitizeAttemptHistory,
 } from '../utils/cloudSync';
 import { mergeStoredFocusLockState } from '../utils/focusLock';
+import { sanitizeCourseProgressForCloud, stripUndefinedDeep } from '../utils/progressCache';
 import type { SavedStudySession } from '../utils/sessionPersistence';
 import { sanitizeDocId } from '../utils/studyLogic';
 
@@ -391,20 +392,21 @@ export async function saveUserProgressToFirestore(
   const courseId = sanitizeDocId(progress.courseId, 'course');
   const path = `users/${uid}/progress/${courseId}`;
   try {
+    const clean = sanitizeCourseProgressForCloud({ ...progress, courseId });
     const ref = doc(db, 'users', uid, 'progress', courseId);
     await setDoc(ref, {
       courseId,
       ownerId: uid,
-      completedLessonIds: progress.completedLessonIds,
-      ...(progress.completedModuleIds ? { completedModuleIds: progress.completedModuleIds.slice(0, 1200) } : {}),
-      quizResults: progress.quizResults,
-      ...(progress.moduleQuizResults ? { moduleQuizResults: progress.moduleQuizResults } : {}),
-      ...(progress.modulePositions ? { modulePositions: progress.modulePositions } : {}),
-      ...(progress.moduleQuizDrafts ? { moduleQuizDrafts: progress.moduleQuizDrafts } : {}),
-      ...(progress.exerciseSubmissions ? { exerciseSubmissions: progress.exerciseSubmissions } : {}),
-      ...(progress.exercisePositions ? { exercisePositions: progress.exercisePositions } : {}),
-      ...(progress.quizDrafts ? { quizDrafts: progress.quizDrafts } : {}),
-      currentLessonId: progress.currentLessonId,
+      completedLessonIds: clean.completedLessonIds,
+      completedModuleIds: clean.completedModuleIds || [],
+      quizResults: clean.quizResults,
+      moduleQuizResults: clean.moduleQuizResults || {},
+      modulePositions: clean.modulePositions || {},
+      moduleQuizDrafts: clean.moduleQuizDrafts || {},
+      exerciseSubmissions: clean.exerciseSubmissions || {},
+      exercisePositions: clean.exercisePositions || {},
+      quizDrafts: clean.quizDrafts || {},
+      currentLessonId: clean.currentLessonId,
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
@@ -470,15 +472,18 @@ export async function saveUserAppState(
         }
       : null;
 
-    await setDoc(doc(db, 'users', uid, 'settings', 'appState'), {
-      ownerId: uid,
-      schemaVersion: 1,
-      attemptHistory: safeAttempts,
-      focusLockState: safeFocus,
-      lastSession: safeSession,
-      dismissedDefaultCourseIds: safeDismissed,
-      updatedAt: serverTimestamp(),
-    });
+    await setDoc(
+      doc(db, 'users', uid, 'settings', 'appState'),
+      stripUndefinedDeep({
+        ownerId: uid,
+        schemaVersion: 1,
+        attemptHistory: safeAttempts,
+        focusLockState: safeFocus,
+        lastSession: safeSession,
+        dismissedDefaultCourseIds: safeDismissed,
+        updatedAt: serverTimestamp(),
+      })
+    );
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
   }

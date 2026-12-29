@@ -46,13 +46,16 @@ import com.atomize.studyapp.focus.BounceActivity;
 import com.atomize.studyapp.focus.FocusLockPlugin;
 import com.atomize.studyapp.focus.FocusLockPrefs;
 import com.atomize.studyapp.focus.FocusOverlayManager;
+import com.atomize.studyapp.ota.OtaUpdaterPlugin;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(FocusLockPlugin.class);
+        registerPlugin(OtaUpdaterPlugin.class);
         super.onCreate(savedInstanceState);
+        OtaUpdaterPlugin.applySavedBundleOnStartup(this, getBridge());
         handleBounceIntent(getIntent());
     }
 

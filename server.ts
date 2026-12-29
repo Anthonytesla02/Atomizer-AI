@@ -6,6 +6,7 @@ import multer from 'multer';
 import { createServer as createViteServer } from 'vite';
 import { gradeExerciseAnswer } from './server/exerciseGrader.ts';
 import { askLessonTutor, type TutorChatMessage } from './server/lessonTutor.ts';
+import { registerOtaRoutes } from './server/ota.ts';
 import {
   generateFreshQuizWithGemini,
   processOpenStaxLink,
@@ -29,6 +30,8 @@ app.use('/course-assets', express.static(publicAssetsDir));
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true });
 });
+
+registerOtaRoutes(app);
 
 app.get('/api/courses/default', (_req, res) => {
   const defaultPath = path.resolve(process.cwd(), 'src', 'data', 'chemistry2e.json');

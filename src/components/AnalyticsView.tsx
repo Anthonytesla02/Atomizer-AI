@@ -83,8 +83,10 @@ export function AnalyticsView({
             <span className="text-base font-normal text-[#182230]/55">/{metrics.totalLessons}</span>
           </p>
           <p className="text-xs text-[#182230]/65 font-mono tabular-nums">
-            {metrics.overallCompletionPct}% complete · {metrics.totalCourses}{' '}
-            {metrics.totalCourses === 1 ? 'course' : 'courses'}
+            {metrics.overallCompletionPct}% complete
+            {metrics.modulesPassed > 0
+              ? ` · ${metrics.modulesPassed} ${metrics.modulesPassed === 1 ? 'module' : 'modules'}`
+              : ` · ${metrics.totalCourses} ${metrics.totalCourses === 1 ? 'course' : 'courses'}`}
           </p>
         </div>
 

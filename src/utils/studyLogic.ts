@@ -480,6 +480,7 @@ export interface LearningMetricsSummary {
   completedCourses: number;
   totalLessons: number;
   lessonsPassed: number;
+  modulesPassed: number;
   overallCompletionPct: number;
   totalQuizAttempts: number;
   passedAttempts: number;
@@ -512,6 +513,7 @@ export function computeLearningMetrics(params: {
 
   let totalLessons = 0;
   let lessonsPassed = 0;
+  let modulesPassed = 0;
   let completedCourses = 0;
   let estimatedStudyMinutes = 0;
 
@@ -543,6 +545,13 @@ export function computeLearningMetrics(params: {
       estimatedStudyMinutes += lessonObj?.estimatedMinutes || 6;
     }
 
+    const completedModuleSet = new Set(prog?.completedModuleIds || []);
+    modulesPassed += completedModuleSet.size;
+    // Credit modest reading/study time for completed modules belonging to unfinished lessons
+    if (completedModuleSet.size > 0 && coursePassedCount < courseTotal) {
+      estimatedStudyMinutes += Math.min(completedModuleSet.size, 60) * 4;
+    }
+
     if (prog?.quizResults) {
       for (const [lessonId, res] of Object.entries(prog.quizResults)) {
         const ts = res.completedAt || prog.updatedAt || now.toISOString();
@@ -563,6 +572,45 @@ export function computeLearningMetrics(params: {
               courseTitle: course.title,
               lessonId,
               lessonTitle: lessonObj?.title || lessonId,
+              score: res.score,
+              total: res.total,
+              percentage: res.percentage,
+              passed: res.passed,
+              timestamp: ts,
+            });
+            seenKeys.add(dedupeKey);
+          }
+        }
+      }
+    }
+
+    if (prog?.moduleQuizResults) {
+      for (const [moduleId, res] of Object.entries(prog.moduleQuizResults)) {
+        const ts = res.completedAt || prog.updatedAt || now.toISOString();
+        const dedupeKey = `${course.id}:${moduleId}:${ts}`;
+        if (!seenKeys.has(dedupeKey)) {
+          const alreadyHasMatchingScore = mergedAttempts.some(
+            (a) =>
+              a.courseId === course.id &&
+              a.lessonId === moduleId &&
+              a.percentage === res.percentage &&
+              a.passed === res.passed
+          );
+          if (!alreadyHasMatchingScore) {
+            let resolvedTitle = moduleId;
+            for (const l of lessons) {
+              const found = l.modules?.find((m) => m.id === moduleId);
+              if (found) {
+                resolvedTitle = found.title;
+                break;
+              }
+            }
+            mergedAttempts.push({
+              id: `synced-mod-${course.id}-${moduleId}:mod`,
+              courseId: course.id,
+              courseTitle: course.title,
+              lessonId: moduleId,
+              lessonTitle: resolvedTitle,
               score: res.score,
               total: res.total,
               percentage: res.percentage,
@@ -681,6 +729,7 @@ export function computeLearningMetrics(params: {
     completedCourses,
     totalLessons,
     lessonsPassed,
+    modulesPassed,
     overallCompletionPct: totalLessons > 0 ? Math.round((lessonsPassed / totalLessons) * 100) : 0,
     totalQuizAttempts,
     passedAttempts,

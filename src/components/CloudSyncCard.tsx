@@ -9,7 +9,7 @@ import {
   RotateCcw,
   Upload,
 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 
 export type CloudSyncState = 'idle' | 'syncing' | 'synced' | 'offline' | 'guest' | 'error';
 
@@ -33,6 +33,7 @@ export interface CloudSyncCardProps {
   onImportBackup: (fileText: string) => Promise<{ ok: boolean; message: string }>;
   onRefreshFromCloud: () => Promise<void>;
   compact?: boolean;
+  otaSlot?: ReactNode;
 }
 
 function formatSyncTime(iso: string | null): string {
@@ -62,6 +63,7 @@ export function CloudSyncCard({
   onImportBackup,
   onRefreshFromCloud,
   compact = false,
+  otaSlot,
 }: CloudSyncCardProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [statusMessage, setStatusMessage] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
@@ -294,6 +296,8 @@ export function CloudSyncCard({
       <p className="text-[11px] leading-relaxed text-[#182230]/60 border-t border-[#182230]/8 pt-3">
         Tip: When updating to a newer APK, sign in with the same account after reinstalling (or install over the old app directly) and your courses, exact quiz/workbook positions, analytics history, and Focus Lock settings come right back. Guest-mode progress is also migrated automatically the moment you sign in.
       </p>
+
+      {otaSlot}
     </div>
   );
 }

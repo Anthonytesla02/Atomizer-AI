@@ -20,7 +20,9 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { FloatingTutorAvatar } from './components/FloatingTutorAvatar';
 import { FocusLockView } from './components/FocusLockView';
 import { LessonReader } from './components/LessonReader';
+import { OtaUpdateBanner, OtaUpdatePanel } from './components/OtaUpdateSection';
 import { TopicQuizModal } from './components/TopicQuizModal';
+import { APP_BUILD_ID, APP_VERSION } from './lib/appVersion';
 import {
   deleteCourseFromFirestore,
   ensureDefaultCourseInFirestore,
@@ -54,6 +56,24 @@ import {
   syncFocusLockToNative,
   triggerNativeBouncePreview,
 } from './lib/focusLockBridge';
+import {
+  type ActiveBundleSummary,
+  applyOtaUpdate,
+  checkForOtaUpdate,
+  confirmOtaBundleReady,
+  getActiveBundleInfo,
+  rollbackOtaToBuiltin,
+  shouldRunAutoOtaCheck,
+} from './lib/otaUpdater';
+import type { OtaCheckResult, OtaManifest } from './utils/otaLogic';
+import {
+  clearProgressSyncPending,
+  hasUnsyncedProgressChanges,
+  loadPendingProgressSyncIds,
+  loadUserProgressCache,
+  markProgressSyncPending,
+  saveUserProgressCache,
+} from './utils/progressCache';
 import {
   applyDailyStudyUnlock,
   type BlockedAppEntry,
@@ -292,6 +312,17 @@ function StudyApp() {
     message: string;
     isPreview: boolean;
   } | null>(null);
+  const [otaBundleInfo, setOtaBundleInfo] = useState<ActiveBundleSummary>({
+    source: Capacitor.isNativePlatform() ? 'builtin' : 'web',
+    version: APP_VERSION,
+    buildId: APP_BUILD_ID,
+    nativeVersionCode: 1,
+  });
+  const [otaCheckResult, setOtaCheckResult] = useState<OtaCheckResult | null>(null);
+  const [otaChecking, setOtaChecking] = useState(false);
+  const [otaInstalling, setOtaInstalling] = useState(false);
+  const [otaFeedback, setOtaFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [otaBannerDismissed, setOtaBannerDismissed] = useState(false);
   const [clockTick, setClockTick] = useState(() => Date.now());
   const lastActivityWriteRef = useRef<number>(0);
   const restoredScopeRef = useRef<string | null>(null);
@@ -335,6 +366,26 @@ function StudyApp() {
     window.scrollTo({ top: 0 });
   }, [view]);
 
+  // Confirm healthy boot to native OTA safe-boot guard & run throttled update check
+  useEffect(() => {
+    let active = true;
+    void confirmOtaBundleReady();
+    void getActiveBundleInfo().then((info) => {
+      if (active) setOtaBundleInfo(info);
+    });
+    if (shouldRunAutoOtaCheck()) {
+      void checkForOtaUpdate().then((res) => {
+        if (!active) return;
+        if (res.status !== 'error') {
+          setOtaCheckResult(res);
+        }
+      });
+    }
+    return () => {
+      active = false;
+    };
+  }, []);
+
   // Auth readiness gate, remember-me inactivity enforcement & Firestore hydration
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
@@ -367,8 +418,98 @@ function StudyApp() {
         setLoadingCourses(true);
         setSyncState(navigator.onLine ? 'syncing' : 'offline');
         setSyncError(null);
+
+        // Immediately hydrate durable local progress cache + guest data BEFORE any network call
+        // so offline launches or transient Firestore errors never reset the user to Lesson 1.
+        const cachedUserProgress = loadUserProgressCache(nextUser.uid);
+        const guest = loadGuestState();
+        const localDismissed = Array.from(loadDismissedDefaultIds());
+        const localCombinedProgress = mergeProgressMaps(cachedUserProgress, guest.progressMap);
+        const guestAttempts = loadAttemptHistory('guest');
+        const scopedAttempts = loadAttemptHistory(nextUser.uid);
+        const localCombinedAttempts = mergeAttemptHistory(scopedAttempts, guestAttempts);
+        const localFocus = loadFocusLockState(nextUser.uid);
+        const guestFocus = loadFocusLockState('guest');
+        const localHasFocusData =
+          localFocus.unlockedDayKeys.length > 0 ||
+          localFocus.bypassEvents.length > 0 ||
+          Boolean(localFocus.lastPassedAt);
+        const candidateLocalFocus = localHasFocusData ? localFocus : guestFocus;
+
+        const applyOfflineFallback = () => {
+          const dismissedSet = new Set(localDismissed);
+          const activeDefaults = DEFAULT_BUNDLES.filter((b) => !dismissedSet.has(b.course.id));
+          const fallbackCourses: CourseRecord[] = [];
+          const fallbackLessons: Record<string, LessonData[]> = {};
+          for (const b of activeDefaults) {
+            const scopedId = `${b.course.id}-${nextUser.uid.slice(0, 12)}`;
+            const useId = localCombinedProgress[scopedId] ? scopedId : b.course.id;
+            fallbackCourses.push({ ...b.course, id: useId, ownerId: nextUser.uid });
+            fallbackLessons[useId] = b.lessons;
+          }
+          for (const g of guest.extraCourses) {
+            fallbackCourses.push(g.course);
+            fallbackLessons[g.course.id] = g.lessons;
+          }
+          const mostRecent = [...fallbackCourses].sort((a, b) => {
+            const aTime = Date.parse(localCombinedProgress[a.id]?.updatedAt || '') || 0;
+            const bTime = Date.parse(localCombinedProgress[b.id]?.updatedAt || '') || 0;
+            return bTime - aTime;
+          })[0];
+          let targetCourseId =
+            (localCombinedProgress[mostRecent?.id || '']?.updatedAt
+              ? mostRecent?.id
+              : fallbackCourses[0]?.id) || '';
+          if (
+            savedSession?.courseId &&
+            fallbackCourses.some((c) => c.id === savedSession.courseId)
+          ) {
+            targetCourseId = savedSession.courseId;
+          }
+          const targetLessons = fallbackLessons[targetCourseId] || [];
+          const prog = localCombinedProgress[targetCourseId];
+          const targetIdx = resolveRestoredLessonIndex({
+            savedLessonId:
+              savedSession?.courseId === targetCourseId
+                ? savedSession.lessonId || prog?.currentLessonId
+                : prog?.currentLessonId,
+            savedLessonIndex:
+              savedSession?.courseId === targetCourseId ? savedSession.lessonIndex : undefined,
+            lessons: targetLessons,
+            completedLessonIds: prog?.completedLessonIds || [],
+          });
+          const restoredLesson = targetLessons[targetIdx];
+          const targetMod = restoredLesson?.modules?.length
+            ? Math.max(
+                0,
+                Math.min(
+                  prog?.modulePositions?.[restoredLesson.id] ?? 0,
+                  restoredLesson.modules.length - 1
+                )
+              )
+            : 0;
+
+          progressMapRef.current = localCombinedProgress;
+          saveUserProgressCache(nextUser.uid, localCombinedProgress);
+          setAttemptHistory(localCombinedAttempts);
+          setFocusLockState(candidateLocalFocus);
+          setCourses(fallbackCourses);
+          setLessonsByCourse((prev) => ({ ...prev, ...fallbackLessons }));
+          setProgressMap(localCombinedProgress);
+          setActiveCourseId(targetCourseId);
+          setActiveLessonIndex(targetIdx);
+          setActiveModuleIndex(targetMod);
+          if (!isAutostart && savedSession) {
+            lastSavedSessionRef.current = savedSession;
+            setView(savedSession.view);
+          }
+        };
+
         try {
-          await syncUserProfile(nextUser);
+          // Do not let a transient profile update failure wipe or block course hydration
+          await syncUserProfile(nextUser).catch((err) => {
+            console.warn('Profile sync skipped:', err);
+          });
           const [cloudCourses, cloudProgress, cloudAppState] = await Promise.all([
             fetchUserCoursesFromFirestore(nextUser.uid),
             fetchUserProgressMap(nextUser.uid),
@@ -376,7 +517,6 @@ function StudyApp() {
           ]);
 
           // Merge any local/guest study history, Focus Lock state, and dismissed defaults
-          const localDismissed = Array.from(loadDismissedDefaultIds());
           const mergedDismissed = Array.from(
             new Set([...localDismissed, ...(cloudAppState?.dismissedDefaultCourseIds || [])])
           ).slice(0, 20);
@@ -384,10 +524,8 @@ function StudyApp() {
           setDismissedDefaultIds(mergedDismissed);
           const dismissedSet = new Set(mergedDismissed);
 
-          const guestAttempts = loadAttemptHistory('guest');
-          const scopedAttempts = loadAttemptHistory(nextUser.uid);
           const mergedAttempts = mergeAttemptHistory(
-            [...scopedAttempts, ...guestAttempts],
+            localCombinedAttempts,
             cloudAppState?.attemptHistory || []
           );
           saveAttemptHistory(nextUser.uid, mergedAttempts);
@@ -396,13 +534,6 @@ function StudyApp() {
             saveAttemptHistory('guest', []);
           }
 
-          const localFocus = loadFocusLockState(nextUser.uid);
-          const guestFocus = loadFocusLockState('guest');
-          const localHasFocusData =
-            localFocus.unlockedDayKeys.length > 0 ||
-            localFocus.bypassEvents.length > 0 ||
-            Boolean(localFocus.lastPassedAt);
-          const candidateLocalFocus = localHasFocusData ? localFocus : guestFocus;
           const mergedFocus = mergeFocusLockStates(
             candidateLocalFocus,
             cloudAppState?.focusLockState
@@ -414,7 +545,6 @@ function StudyApp() {
           const newLessons: Record<string, LessonData[]> = {};
 
           // Automatically migrate any guest-uploaded custom courses into the cloud account
-          const guest = loadGuestState();
           const remainingGuestCourses: FullCourseBundle[] = [];
           for (const gBundle of guest.extraCourses) {
             const existsInCloud = finalCourses.some(
@@ -451,34 +581,38 @@ function StudyApp() {
             }
           }
 
-          // Merge any guest course progress into the user's cloud progress
-          const mergedProgress = mergeProgressMaps(guest.progressMap, cloudProgress);
+          // Merge durable local cache + guest progress + cloud progress so NOTHING is ever lost
+          const mergedProgress = mergeProgressMaps(localCombinedProgress, cloudProgress);
+          saveUserProgressCache(nextUser.uid, mergedProgress);
+
+          const pendingIds = new Set(loadPendingProgressSyncIds(nextUser.uid));
+          let allProgressSynced = true;
+          let firstSyncErr: string | null = null;
+
           for (const [cid, prog] of Object.entries(mergedProgress)) {
-            const cloudEntry = cloudProgress[cid];
-            const progNewer =
-              (Date.parse(prog.updatedAt || '') || 0) > (Date.parse(cloudEntry?.updatedAt || '') || 0);
-            const changed =
-              !cloudEntry ||
-              prog.completedLessonIds.length > cloudEntry.completedLessonIds.length ||
-              (prog.completedModuleIds?.length || 0) > (cloudEntry.completedModuleIds?.length || 0) ||
-              Object.keys(prog.quizResults).length > Object.keys(cloudEntry.quizResults).length ||
-              Object.keys(prog.moduleQuizResults || {}).length >
-                Object.keys(cloudEntry.moduleQuizResults || {}).length ||
-              Object.keys(prog.exerciseSubmissions || {}).length >
-                Object.keys(cloudEntry.exerciseSubmissions || {}).length ||
-              Object.keys(prog.modulePositions || {}).length >
-                Object.keys(cloudEntry.modulePositions || {}).length ||
-              Object.keys(prog.exercisePositions || {}).length >
-                Object.keys(cloudEntry.exercisePositions || {}).length ||
-              (progNewer &&
-                (prog.currentLessonId !== cloudEntry.currentLessonId ||
-                  Object.keys(prog.quizDrafts || {}).length > 0 ||
-                  Object.keys(prog.moduleQuizDrafts || {}).length > 0));
-            if (changed && finalCourses.some((c) => c.id === cid)) {
-              await saveUserProgressToFirestore(nextUser.uid, prog).catch(() => {});
+            if (!finalCourses.some((c) => c.id === cid)) continue;
+            const needsPush =
+              pendingIds.has(cid) || hasUnsyncedProgressChanges(prog, cloudProgress[cid]);
+            if (needsPush) {
+              try {
+                await saveUserProgressToFirestore(nextUser.uid, prog);
+                clearProgressSyncPending(nextUser.uid, cid);
+              } catch (err) {
+                allProgressSynced = false;
+                markProgressSyncPending(nextUser.uid, cid);
+                if (!firstSyncErr) {
+                  firstSyncErr = err instanceof Error ? err.message : 'Progress sync failed';
+                }
+              }
             }
           }
-          if (remainingGuestCourses.length === 0 && (guest.extraCourses.length > 0 || Object.keys(guest.progressMap).length > 0)) {
+
+          // Never clear guest progress unless every course write to Firestore actually succeeded
+          if (
+            allProgressSynced &&
+            remainingGuestCourses.length === 0 &&
+            (guest.extraCourses.length > 0 || Object.keys(guest.progressMap).length > 0)
+          ) {
             saveGuestState([], {});
           }
 
@@ -599,13 +733,24 @@ function StudyApp() {
             dismissedDefaultCourseIds: mergedDismissed,
           });
           lastSyncedFingerprintRef.current = fingerprint;
-          setLastSyncedAt(new Date().toISOString());
-          setSyncState('synced');
+          if (allProgressSynced) {
+            setLastSyncedAt(new Date().toISOString());
+            setSyncState('synced');
+            setSyncError(null);
+          } else {
+            setSyncState(navigator.onLine ? 'error' : 'offline');
+            setSyncError(
+              'Some progress is saved on this device and queued to sync automatically.'
+            );
+            if (firstSyncErr) console.warn('Pending progress sync:', firstSyncErr);
+          }
           restoredScopeRef.current = scopeId;
         } catch (err) {
+          console.warn('Cloud hydration failed; restoring local cache:', err);
+          applyOfflineFallback();
           setSyncState(navigator.onLine ? 'error' : 'offline');
           setSyncError(
-            err instanceof Error ? 'Cloud sync paused. Will retry automatically.' : 'Cloud sync unavailable.'
+            'Cloud sync paused. Restored your saved progress and streaks from this device.'
           );
           restoredScopeRef.current = scopeId;
         } finally {
@@ -936,28 +1081,68 @@ function StudyApp() {
     };
   }, [user, authReady, loadingCourses, attemptHistory, focusLockState, dismissedDefaultIds, view, activeCourseId, activeLessonIndex, quizLesson?.id, flushCloudAppState]);
 
+  const flushPendingProgressSync = useCallback(async (uid: string) => {
+    if (!navigator.onLine) return;
+    const pendingIds = loadPendingProgressSyncIds(uid);
+    if (pendingIds.length === 0) return;
+    for (const cid of pendingIds) {
+      const prog = progressMapRef.current[cid];
+      if (!prog) {
+        clearProgressSyncPending(uid, cid);
+        continue;
+      }
+      try {
+        await saveUserProgressToFirestore(uid, prog);
+        clearProgressSyncPending(uid, cid);
+      } catch (err) {
+        console.warn(`Retry sync failed for ${cid}:`, err);
+        setSyncState(navigator.onLine ? 'error' : 'offline');
+        setSyncError('Some progress is saved locally and waiting to sync.');
+      }
+    }
+  }, []);
+
   // Flush pending cloud writes when backgrounding or reconnecting online
   useEffect(() => {
     const onOnline = () => {
-      if (userRef.current) void flushCloudAppState(false);
+      const currentUser = userRef.current;
+      if (currentUser) {
+        void flushPendingProgressSync(currentUser.uid);
+        void flushCloudAppState(false);
+      }
     };
     const onOffline = () => {
       if (userRef.current) setSyncState('offline');
     };
     const onHide = () => {
-      if (document.visibilityState === 'hidden' && userRef.current) {
+      const currentUser = userRef.current;
+      if (document.visibilityState === 'hidden' && currentUser) {
+        void flushPendingProgressSync(currentUser.uid);
         void flushCloudAppState(false);
+      }
+    };
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        const currentUser = userRef.current;
+        if (currentUser) void flushPendingProgressSync(currentUser.uid);
+        if (shouldRunAutoOtaCheck()) {
+          void checkForOtaUpdate().then((res) => {
+            if (res.status !== 'error') setOtaCheckResult(res);
+          });
+        }
       }
     };
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
     document.addEventListener('visibilitychange', onHide);
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
       document.removeEventListener('visibilitychange', onHide);
+      document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [flushCloudAppState]);
+  }, [flushCloudAppState, flushPendingProgressSync]);
 
   const currentOpenLessonId =
     view === 'reader' ? activeLessons[activeLessonIndex]?.id : undefined;
@@ -1250,7 +1435,21 @@ function StudyApp() {
 
     const currentUser = userRef.current;
     if (currentUser) {
-      await saveUserProgressToFirestore(currentUser.uid, updated).catch(() => {});
+      // ALWAYS write synchronously to durable local cache first so progress & streaks survive
+      // crashes, offline launches, or failed Firestore writes.
+      saveUserProgressCache(currentUser.uid, nextMap);
+      try {
+        await saveUserProgressToFirestore(currentUser.uid, updated);
+        clearProgressSyncPending(currentUser.uid, courseId);
+        setSyncState('synced');
+        setLastSyncedAt(new Date().toISOString());
+        setSyncError(null);
+      } catch (err) {
+        console.error('Failed to sync course progress to Firestore:', err);
+        markProgressSyncPending(currentUser.uid, courseId);
+        setSyncState(navigator.onLine ? 'error' : 'offline');
+        setSyncError('Progress saved on this device. Will retry syncing automatically.');
+      }
     } else {
       saveGuestState(extraGuestCoursesRef.current, nextMap);
     }
@@ -1297,6 +1496,8 @@ function StudyApp() {
     }
 
     if (user) {
+      saveUserProgressCache(user.uid, nextProgressMap);
+      clearProgressSyncPending(user.uid, courseId);
       await deleteCourseFromFirestore(user.uid, courseId);
     } else {
       const nextExtra = extraGuestCourses.filter((b) => b.course.id !== courseId);
@@ -1556,9 +1757,25 @@ function StudyApp() {
   async function handleSyncNow() {
     if (!user) return;
     await flushCloudAppState(true);
-    for (const prog of Object.values(progressMapRef.current)) {
-      await saveUserProgressToFirestore(user.uid, prog).catch(() => {});
+    let failedCount = 0;
+    for (const [cid, prog] of Object.entries(progressMapRef.current)) {
+      try {
+        await saveUserProgressToFirestore(user.uid, prog);
+        clearProgressSyncPending(user.uid, cid);
+      } catch (err) {
+        failedCount += 1;
+        markProgressSyncPending(user.uid, cid);
+        console.error(`Sync failed for ${cid}:`, err);
+      }
     }
+    if (failedCount > 0) {
+      setSyncState(navigator.onLine ? 'error' : 'offline');
+      setSyncError('Some progress stayed on this device. Retry when online.');
+      throw new Error('One or more course progress records failed to sync.');
+    }
+    setLastSyncedAt(new Date().toISOString());
+    setSyncState('synced');
+    setSyncError(null);
   }
 
   async function handleRefreshFromCloud() {
@@ -1570,9 +1787,16 @@ function StudyApp() {
       fetchUserAppState(user.uid),
     ]);
     const finalCourses = [...cloudCourses];
+    // Merge with local cache & in-memory state so unsynced local progress is never wiped
+    const localMerged = mergeProgressMaps(
+      loadUserProgressCache(user.uid),
+      progressMapRef.current
+    );
+    const mergedProgress = mergeProgressMaps(localMerged, cloudProgress);
+    saveUserProgressCache(user.uid, mergedProgress);
     setCourses(finalCourses);
-    progressMapRef.current = cloudProgress;
-    setProgressMap(cloudProgress);
+    progressMapRef.current = mergedProgress;
+    setProgressMap(mergedProgress);
     if (activeCourseId && !finalCourses.some((c) => c.id === activeCourseId)) {
       setActiveCourseId(finalCourses[0]?.id || '');
       setActiveLessonIndex(0);
@@ -1581,7 +1805,7 @@ function StudyApp() {
       setQuizModule(null);
     } else if (activeCourseId && lessonsByCourse[activeCourseId]?.length) {
       const refreshedList = mergeBundledExercises(activeCourseId, lessonsByCourse[activeCourseId]);
-      const prog = cloudProgress[activeCourseId];
+      const prog = mergedProgress[activeCourseId];
       const resolvedIdx = resolveRestoredLessonIndex({
         savedLessonId: prog?.currentLessonId,
         lessons: refreshedList,
@@ -1595,10 +1819,18 @@ function StudyApp() {
       );
     }
     if (cloudAppState) {
-      saveAttemptHistory(user.uid, cloudAppState.attemptHistory);
-      setAttemptHistory(cloudAppState.attemptHistory);
-      saveFocusLockState(user.uid, cloudAppState.focusLockState);
-      setFocusLockState(cloudAppState.focusLockState);
+      const mergedAttempts = mergeAttemptHistory(
+        loadAttemptHistory(user.uid),
+        cloudAppState.attemptHistory
+      );
+      saveAttemptHistory(user.uid, mergedAttempts);
+      setAttemptHistory(mergedAttempts);
+      const mergedFocus = mergeFocusLockStates(
+        loadFocusLockState(user.uid),
+        cloudAppState.focusLockState
+      );
+      saveFocusLockState(user.uid, mergedFocus);
+      setFocusLockState(mergedFocus);
       saveDismissedDefaultIds(cloudAppState.dismissedDefaultCourseIds);
       setDismissedDefaultIds(cloudAppState.dismissedDefaultCourseIds);
       if (cloudAppState.lastSession) {
@@ -1606,8 +1838,8 @@ function StudyApp() {
         saveSavedStudySession(user.uid, cloudAppState.lastSession);
       }
       lastSyncedFingerprintRef.current = JSON.stringify({
-        attemptHistory: cloudAppState.attemptHistory,
-        focusLockState: cloudAppState.focusLockState,
+        attemptHistory: mergedAttempts,
+        focusLockState: mergedFocus,
         lastSession: cloudAppState.lastSession
           ? { ...cloudAppState.lastSession, updatedAt: '' }
           : null,
@@ -1616,6 +1848,7 @@ function StudyApp() {
     }
     setLastSyncedAt(new Date().toISOString());
     setSyncState('synced');
+    setSyncError(null);
   }
 
   function handleExportBackup() {
@@ -1696,8 +1929,15 @@ function StudyApp() {
     }
 
     if (user) {
-      for (const prog of Object.values(mergedProgress)) {
-        await saveUserProgressToFirestore(user.uid, prog).catch(() => {});
+      saveUserProgressCache(user.uid, mergedProgress);
+      for (const [cid, prog] of Object.entries(mergedProgress)) {
+        try {
+          await saveUserProgressToFirestore(user.uid, prog);
+          clearProgressSyncPending(user.uid, cid);
+        } catch (err) {
+          markProgressSyncPending(user.uid, cid);
+          console.error(`Import sync failed for ${cid}:`, err);
+        }
       }
       latestAppStateRef.current = {
         attemptHistory: mergedAttempts,
@@ -1726,6 +1966,63 @@ function StudyApp() {
     await signOutAccount();
   }
 
+  async function handleCheckForUpdates() {
+    setOtaChecking(true);
+    setOtaFeedback(null);
+    const result = await checkForOtaUpdate();
+    setOtaCheckResult(result);
+    setOtaChecking(false);
+    if (result.status === 'up-to-date') {
+      setOtaFeedback({ kind: 'ok', text: `You're up to date on v${result.currentVersion}.` });
+    } else if (result.status === 'update-available') {
+      setOtaBannerDismissed(false);
+      setOtaFeedback({
+        kind: 'ok',
+        text: `Update v${result.manifest.version} is ready to install Over-The-Air.`,
+      });
+    } else if (result.status === 'native-update-required') {
+      setOtaFeedback({
+        kind: 'err',
+        text: `v${result.manifest.version} requires installing a newer APK once.`,
+      });
+    } else {
+      setOtaFeedback({ kind: 'err', text: result.message });
+    }
+  }
+
+  async function handleInstallOtaUpdate(manifest: OtaManifest) {
+    setOtaInstalling(true);
+    setOtaFeedback(null);
+    const res = await applyOtaUpdate(manifest);
+    setOtaInstalling(false);
+    setOtaFeedback({ kind: res.ok ? 'ok' : 'err', text: res.message });
+  }
+
+  async function handleRollbackOta() {
+    setOtaInstalling(true);
+    setOtaFeedback(null);
+    const res = await rollbackOtaToBuiltin();
+    setOtaInstalling(false);
+    setOtaFeedback({ kind: res.ok ? 'ok' : 'err', text: res.message });
+    if (res.ok) {
+      const nextInfo = await getActiveBundleInfo();
+      setOtaBundleInfo(nextInfo);
+    }
+  }
+
+  const otaPanelNode = (
+    <OtaUpdatePanel
+      bundleInfo={otaBundleInfo}
+      checkResult={otaCheckResult}
+      checking={otaChecking}
+      installing={otaInstalling}
+      feedback={otaFeedback}
+      onCheck={() => void handleCheckForUpdates()}
+      onInstall={(manifest) => void handleInstallOtaUpdate(manifest)}
+      onRollback={otaBundleInfo.source === 'ota' ? () => void handleRollbackOta() : undefined}
+    />
+  );
+
   const syncCardNode = (
     <CloudSyncCard
       isSignedIn={Boolean(user)}
@@ -1737,7 +2034,7 @@ function StudyApp() {
       summary={{
         coursesCount: courses.length,
         lessonsMastered: metrics.lessonsPassed,
-        quizAttemptsCount: attemptHistory.length,
+        quizAttemptsCount: metrics.totalQuizAttempts,
         focusStreakDays: focusLockStatus.unlockedStreakDays,
       }}
       onSignIn={handleSignIn}
@@ -1746,6 +2043,7 @@ function StudyApp() {
       onExportBackup={handleExportBackup}
       onImportBackup={handleImportBackup}
       onRefreshFromCloud={handleRefreshFromCloud}
+      otaSlot={otaPanelNode}
     />
   );
 
@@ -1862,6 +2160,16 @@ function StudyApp() {
             </button>
           </div>
         </div>
+      )}
+
+      {otaCheckResult?.status === 'update-available' && !otaBannerDismissed && (
+        <OtaUpdateBanner
+          manifest={otaCheckResult.manifest}
+          installing={otaInstalling}
+          error={otaFeedback?.kind === 'err' ? otaFeedback.text : null}
+          onInstall={() => void handleInstallOtaUpdate(otaCheckResult.manifest)}
+          onDismiss={() => setOtaBannerDismissed(true)}
+        />
       )}
 
       {/* Main Content Stage */}
